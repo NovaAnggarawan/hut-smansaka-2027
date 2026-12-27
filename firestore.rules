@@ -1,0 +1,768 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ============ GLOBAL PRIMITIVES ============
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserRole() {
+      return hasUserDoc() ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role : 'publik';
+    }
+
+    function getUserCompId() {
+      return hasUserDoc() && ('assignedCompetitionId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.assignedCompetitionId
+        : '';
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'novaanggarawan78@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isVerified() && getUserRole() == 'super_admin');
+    }
+
+    function isOperator() {
+      return isVerified() && getUserRole() == 'operator';
+    }
+
+    function isJudgeFor(compId) {
+      return isVerified() && getUserRole() == 'juri' && getUserCompId() == compId;
+    }
+
+    function isAnyStaff() {
+      return isAdmin() || isOperator() || (isVerified() && getUserRole() == 'juri');
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    // ============ VALIDATION BLUEPRINTS ============
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'assignedCompetitionId', 'judgeCode', 'institution', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role in ['super_admin', 'juri', 'operator', 'publik']
+        && isOptString(data, 'assignedCompetitionId', 64)
+        && isOptString(data, 'judgeCode', 32)
+        && isOptString(data, 'institution', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleDef(data) {
+      return data.keys().hasAll(['id', 'label', 'description', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'label', 'description', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+        && data.description is string && data.description.size() <= 300
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompetition(data) {
+      return data.keys().hasAll(['id', 'name', 'shortName', 'type', 'status', 'isLocked', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'shortName', 'type', 'status', 'venue', 'scheduleDate', 'scheduleTime',
+          'description', 'isLocked', 'publishScores', 'bracketLocked', 'hasPenalty',
+          'cerdasCorrectWajib', 'cerdasWrongWajib',
+          'cerdasCorrectLemparan', 'cerdasWrongLemparan',
+          'cerdasCorrectRebutan', 'cerdasWrongRebutan',
+          'cerdasNoAnswer', 'cerdasTimerSeconds',
+          'futsalHalfMinutes', 'futsalBreakMinutes', 'futsalExtraMinutes',
+          'order', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.shortName is string && data.shortName.size() >= 1 && data.shortName.size() <= 40
+        && data.type in ['rubric', 'quiz', 'futsal']
+        && data.status in ['belum_dimulai', 'berlangsung', 'selesai']
+        && data.isLocked is bool
+        && isOptBool(data, 'publishScores')
+        && isOptBool(data, 'bracketLocked')
+        && data.order is number && data.order >= 0 && data.order <= 100
+        && isOptString(data, 'venue', 120)
+        && isOptString(data, 'scheduleDate', 60)
+        && isOptString(data, 'scheduleTime', 40)
+        && isOptString(data, 'description', 500)
+        && isOptBool(data, 'hasPenalty')
+        && isOptNumber(data, 'cerdasCorrectWajib', -500, 1000)
+        && isOptNumber(data, 'cerdasWrongWajib', -500, 1000)
+        && isOptNumber(data, 'cerdasCorrectLemparan', -500, 1000)
+        && isOptNumber(data, 'cerdasWrongLemparan', -500, 1000)
+        && isOptNumber(data, 'cerdasCorrectRebutan', -500, 1000)
+        && isOptNumber(data, 'cerdasWrongRebutan', -500, 1000)
+        && isOptNumber(data, 'cerdasNoAnswer', -500, 1000)
+        && isOptNumber(data, 'cerdasTimerSeconds', 5, 3600)
+        && isOptNumber(data, 'futsalHalfMinutes', 1, 60)
+        && isOptNumber(data, 'futsalBreakMinutes', 1, 30)
+        && isOptNumber(data, 'futsalExtraMinutes', 1, 30)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidParticipant(data) {
+      return data.keys().hasAll(['id', 'competitionId', 'name', 'className', 'drawNumber', 'penaltyPoints', 'isLocked', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'competitionId', 'classId', 'name', 'className', 'drawNumber', 'members', 'coachName',
+          'penaltyPoints', 'penaltyNote', 'cerdasRound',
+          'scorePenyisihan', 'scoreSemifinal', 'scoreFinal',
+          'manualRank', 'award', 'isLocked', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 64
+        && isOptString(data, 'classId', 64)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.className is string && data.className.size() <= 60
+        && data.drawNumber is number && data.drawNumber >= 0 && data.drawNumber <= 500
+        && data.penaltyPoints is number && data.penaltyPoints >= 0 && data.penaltyPoints <= 100
+        && data.isLocked is bool
+        && isOptString(data, 'members', 400)
+        && isOptString(data, 'coachName', 100)
+        && isOptString(data, 'penaltyNote', 240)
+        && (!('cerdasRound' in data) || data.cerdasRound in ['penyisihan', 'semifinal', 'final'])
+        && isOptNumber(data, 'scorePenyisihan', -10000, 50000)
+        && isOptNumber(data, 'scoreSemifinal', -10000, 50000)
+        && isOptNumber(data, 'scoreFinal', -10000, 50000)
+        && isOptNumber(data, 'manualRank', 0, 100)
+        && isOptString(data, 'award', 60)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeam(data) {
+      return data.keys().hasAll(['id', 'name', 'className', 'captainName', 'drawNumber', 'isBye', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'classId', 'name', 'className', 'captainName', 'coachName', 'drawNumber', 'isBye', 'logoColor', 'logoCode', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && isOptString(data, 'classId', 64)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.className is string && data.className.size() <= 40
+        && data.captainName is string && data.captainName.size() <= 100
+        && data.drawNumber is number && data.drawNumber >= 0 && data.drawNumber <= 200
+        && data.isBye is bool
+        && isOptString(data, 'coachName', 100)
+        && isOptString(data, 'logoColor', 24)
+        && isOptString(data, 'logoCode', 8)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll(['id', 'teamId', 'teamName', 'name', 'jerseyNumber', 'goals', 'yellowCards', 'redCards', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'teamId', 'teamName', 'name', 'jerseyNumber', 'position', 'goals', 'yellowCards', 'redCards', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.teamId is string && data.teamId.size() >= 1 && data.teamId.size() <= 128
+        && data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 100
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.jerseyNumber is number && data.jerseyNumber >= 0 && data.jerseyNumber <= 99
+        && (!('position' in data) || data.position in ['Kiper', 'Anchor', 'Flank', 'Pivot'])
+        && data.goals is number && data.goals >= 0 && data.goals <= 200
+        && data.yellowCards is number && data.yellowCards >= 0 && data.yellowCards <= 50
+        && data.redCards is number && data.redCards >= 0 && data.redCards <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJudge(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'competitionId', 'institution', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'competitionId', 'institution', 'assignedEmail', 'username', 'isActive', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 64
+        && data.institution is string && data.institution.size() <= 140
+        && isOptString(data, 'assignedEmail', 160)
+        && isOptString(data, 'username', 64)
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJudgePublicProfile(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'competitionId', 'institution', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'competitionId', 'institution', 'isActive', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 64
+        && data.institution is string && data.institution.size() <= 140
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCriteria(data) {
+      return data.keys().hasAll(['id', 'competitionId', 'name', 'weight', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'competitionId', 'name', 'weight', 'order', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.weight is number && data.weight >= 0 && data.weight <= 100
+        && data.order is number && data.order >= 0 && data.order <= 50
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScore(data) {
+      return data.keys().hasAll(['id', 'competitionId', 'participantId', 'judgeId', 'judgeName', 'criteriaScores', 'weightedTotal', 'isLocked', 'updatedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'competitionId', 'participantId', 'judgeId', 'judgeName', 'criteriaScores', 'weightedTotal', 'notes', 'isLocked', 'updatedByUid', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 200
+        && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 64
+        && data.participantId is string && data.participantId.size() >= 1 && data.participantId.size() <= 128
+        && data.judgeId is string && data.judgeId.size() >= 1 && data.judgeId.size() <= 128
+        && data.judgeName is string && data.judgeName.size() >= 1 && data.judgeName.size() <= 120
+        && data.criteriaScores is map && data.criteriaScores.size() <= 20
+        && data.weightedTotal is number && data.weightedTotal >= 0 && data.weightedTotal <= 100
+        && isOptString(data, 'notes', 400)
+        && data.isLocked is bool
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchedule(data) {
+      return data.keys().hasAll(['id', 'competitionId', 'title', 'date', 'time', 'venue', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'competitionId', 'title', 'date', 'time', 'endTime', 'venue', 'picName', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.date is string && data.date.size() <= 40
+        && data.time is string && data.time.size() <= 40
+        && isOptString(data, 'endTime', 40)
+        && data.venue is string && data.venue.size() <= 120
+        && isOptString(data, 'picName', 120)
+        && data.status in ['terjadwal', 'berlangsung', 'selesai']
+        && isOptString(data, 'notes', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchResult(data) {
+      return data.keys().hasAll(['id', 'matchNumber', 'round', 'roundLabel', 'roundOrder', 'slotInRound', 'scoreA', 'scoreB', 'status', 'period', 'timerSeconds', 'timerRunning', 'halfDurationMinutes', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'matchNumber', 'round', 'roundLabel', 'roundOrder', 'slotInRound',
+          'teamAId', 'teamAName', 'teamAColor', 'teamACode',
+          'teamBId', 'teamBName', 'teamBColor', 'teamBCode',
+          'scoreA', 'scoreB', 'penaltyA', 'penaltyB',
+          'winnerId', 'winnerName', 'status', 'period',
+          'timerSeconds', 'timerRunning', 'timerStartedAtMs',
+          'halfDurationMinutes', 'breakDurationMinutes', 'extraTimeMinutes',
+          'scheduledDate', 'scheduledTime', 'court',
+          'nextMatchId', 'nextSlot', 'loserNextMatchId', 'loserNextSlot',
+          'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.matchNumber is number && data.matchNumber >= 1 && data.matchNumber <= 200
+        && data.round in ['pendahuluan', '16_besar', 'perempat_final', 'semifinal', 'juara_3', 'final']
+        && data.roundLabel is string && data.roundLabel.size() <= 60
+        && data.roundOrder is number && data.roundOrder >= 1 && data.roundOrder <= 10
+        && data.slotInRound is number && data.slotInRound >= 0 && data.slotInRound <= 64
+        && isOptString(data, 'teamAId', 128)
+        && isOptString(data, 'teamAName', 100)
+        && isOptString(data, 'teamAColor', 24)
+        && isOptString(data, 'teamACode', 8)
+        && isOptString(data, 'teamBId', 128)
+        && isOptString(data, 'teamBName', 100)
+        && isOptString(data, 'teamBColor', 24)
+        && isOptString(data, 'teamBCode', 8)
+        && data.scoreA is number && data.scoreA >= 0 && data.scoreA <= 99
+        && data.scoreB is number && data.scoreB >= 0 && data.scoreB <= 99
+        && isOptNumber(data, 'penaltyA', 0, 50)
+        && isOptNumber(data, 'penaltyB', 0, 50)
+        && isOptString(data, 'winnerId', 128)
+        && isOptString(data, 'winnerName', 100)
+        && data.status in ['terjadwal', 'berlangsung', 'istirahat', 'perpanjangan', 'penalti', 'selesai']
+        && data.period in ['1', '2', 'ET1', 'ET2', 'PEN']
+        && data.timerSeconds is number && data.timerSeconds >= 0 && data.timerSeconds <= 7200
+        && data.timerRunning is bool
+        && isOptNumber(data, 'timerStartedAtMs', 0, 9999999999999)
+        && data.halfDurationMinutes is number && data.halfDurationMinutes >= 1 && data.halfDurationMinutes <= 60
+        && isOptNumber(data, 'breakDurationMinutes', 1, 30)
+        && isOptNumber(data, 'extraTimeMinutes', 1, 30)
+        && isOptString(data, 'scheduledDate', 40)
+        && isOptString(data, 'scheduledTime', 30)
+        && isOptString(data, 'court', 80)
+        && isOptString(data, 'nextMatchId', 64)
+        && isOptString(data, 'nextSlot', 16)
+        && isOptString(data, 'loserNextMatchId', 64)
+        && isOptString(data, 'loserNextSlot', 16)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLiveEvent(data) {
+      return data.keys().hasAll(['id', 'scope', 'matchId', 'type', 'teamName', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'scope', 'matchId', 'type', 'teamSide', 'teamId', 'teamName',
+          'playerId', 'playerName', 'jerseyNumber', 'minute', 'period', 'delta', 'note',
+          'createdByUid', 'createdAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.scope in ['futsal', 'cerdas_cermat']
+        && data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 128
+        && data.type in ['gol', 'kurang_gol', 'kartu_kuning', 'kartu_merah', 'mulai', 'istirahat', 'perpanjangan', 'penalti', 'selesai', 'cerdas_benar', 'cerdas_salah', 'cerdas_lewat', 'cerdas_adjust']
+        && isOptString(data, 'teamSide', 16)
+        && isOptString(data, 'teamId', 128)
+        && data.teamName is string && data.teamName.size() <= 120
+        && isOptString(data, 'playerId', 128)
+        && isOptString(data, 'playerName', 120)
+        && isOptNumber(data, 'jerseyNumber', 0, 99)
+        && isOptNumber(data, 'minute', 0, 200)
+        && isOptString(data, 'period', 24)
+        && isOptNumber(data, 'delta', -1000, 1000)
+        && isOptString(data, 'note', 240)
+        && data.createdByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWinner(data) {
+      return data.keys().hasAll(['id', 'competitionId', 'competitionName', 'juara1', 'juara2', 'juara3', 'isOfficial', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'competitionId', 'competitionName',
+          'juara1', 'juara2', 'juara3',
+          'juara1ClassId', 'juara2ClassId', 'juara3ClassId',
+          'juara1Score', 'juara2Score', 'juara3Score',
+          'harapan1', 'isOfficial', 'announced', 'announcedAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 64
+        && data.competitionName is string && data.competitionName.size() <= 120
+        && data.juara1 is string && data.juara1.size() <= 120
+        && data.juara2 is string && data.juara2.size() <= 120
+        && data.juara3 is string && data.juara3.size() <= 120
+        && isOptString(data, 'juara1ClassId', 64)
+        && isOptString(data, 'juara2ClassId', 64)
+        && isOptString(data, 'juara3ClassId', 64)
+        && isOptNumber(data, 'juara1Score', -10000, 50000)
+        && isOptNumber(data, 'juara2Score', -10000, 50000)
+        && isOptNumber(data, 'juara3Score', -10000, 50000)
+        && isOptString(data, 'harapan1', 120)
+        && data.isOfficial is bool
+        && isOptBool(data, 'announced')
+        && isOptString(data, 'announcedAt', 60)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClassRoom(data) {
+      return data.keys().hasAll(['id', 'name', 'grade', 'homeroomTeacher', 'classLeader', 'participationStatus', 'competitionIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'grade', 'homeroomTeacher', 'classLeader', 'companionName', 'participationStatus', 'competitionIds', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.grade in ['X', 'XI', 'XII']
+        && data.homeroomTeacher is string && data.homeroomTeacher.size() <= 120
+        && data.classLeader is string && data.classLeader.size() <= 120
+        && isOptString(data, 'companionName', 120)
+        && data.participationStatus in ['aktif', 'tidak_aktif']
+        && data.competitionIds is list && data.competitionIds.size() <= 10
+        && (data.competitionIds.size() == 0 || data.competitionIds[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'category', 'title', 'message', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'category', 'title', 'message', 'createdByUid', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.category in ['jadwal', 'mulai', 'selesai', 'pengesahan', 'juara', 'pengumuman']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
+        && data.createdByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'targetType', 'targetId', 'detail', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'targetType', 'targetId', 'detail', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.actorUid == request.auth.uid
+        && data.actorName is string && data.actorName.size() <= 120
+        && data.actorRole is string && data.actorRole.size() <= 32
+        && data.action is string && data.action.size() <= 80
+        && data.targetType is string && data.targetType.size() <= 60
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.detail is string && data.detail.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSetting(data) {
+      return data.keys().hasAll(['id', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'schoolName', 'eventTitle', 'eventYear', 'theme', 'tagline', 'eventDate', 'venue',
+          'chairmanName', 'chairmanNip', 'secretaryName', 'principalName', 'activeFutsalMatchId',
+          'schoolLogoDataUrl', 'hutLogoDataUrl',
+          'principalSignatureDataUrl', 'chairmanSignatureDataUrl', 'schoolStampDataUrl',
+          'lastBackupAt', 'lastBackupBy',
+          'pointsJuara1', 'pointsJuara2', 'pointsJuara3',
+          'futsalBracketLocked', 'publishAllScores',
+          'seeded', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && isOptString(data, 'schoolName', 120)
+        && isOptString(data, 'eventTitle', 160)
+        && isOptString(data, 'eventYear', 16)
+        && isOptString(data, 'theme', 200)
+        && isOptString(data, 'tagline', 200)
+        && isOptString(data, 'eventDate', 100)
+        && isOptString(data, 'venue', 160)
+        && isOptString(data, 'chairmanName', 120)
+        && isOptString(data, 'chairmanNip', 60)
+        && isOptString(data, 'secretaryName', 120)
+        && isOptString(data, 'principalName', 120)
+        && isOptString(data, 'activeFutsalMatchId', 64)
+        && isOptString(data, 'schoolLogoDataUrl', 180000)
+        && isOptString(data, 'hutLogoDataUrl', 180000)
+        && isOptString(data, 'principalSignatureDataUrl', 150000)
+        && isOptString(data, 'chairmanSignatureDataUrl', 150000)
+        && isOptString(data, 'schoolStampDataUrl', 150000)
+        && isOptString(data, 'lastBackupAt', 60)
+        && isOptString(data, 'lastBackupBy', 120)
+        && isOptNumber(data, 'pointsJuara1', 0, 100)
+        && isOptNumber(data, 'pointsJuara2', 0, 100)
+        && isOptNumber(data, 'pointsJuara3', 0, 100)
+        && isOptBool(data, 'futsalBracketLocked')
+        && isOptBool(data, 'publishAllScores')
+        && isOptBool(data, 'seeded')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['id', 'title', 'body', 'date', 'priority', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'body', 'date', 'priority', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 800
+        && data.date is string && data.date.size() <= 40
+        && data.priority in ['info', 'penting']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGalleryItem(data) {
+      return data.keys().hasAll(['id', 'title', 'mediaType', 'category', 'eventDate', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'description', 'mediaType', 'mediaUrl', 'mediaDataUrl',
+          'category', 'className', 'teamName', 'eventDate', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isOptString(data, 'description', 500)
+        && data.mediaType in ['foto', 'video']
+        && isOptString(data, 'mediaUrl', 600)
+        && isOptString(data, 'mediaDataUrl', 450000)
+        && data.category in ['pembukaan', 'senam', 'lbb', 'paduan-suara', 'cerdas-cermat', 'futsal-putri', 'penyerahan-hadiah', 'penutupan']
+        && isOptString(data, 'className', 60)
+        && isOptString(data, 'teamName', 100)
+        && data.eventDate is string && data.eventDate.size() <= 40
+        && data.createdByUid is string && data.createdByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ============ COLLECTIONS ============
+
+    // 1. users (PII protected: email)
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().email == request.auth.token.email
+            && incoming().role == 'publik'
+          )
+        );
+      allow update: if isVerified() && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. roles
+    match /roles/{roleId} {
+      allow get: if isVerified() && isValidId(roleId);
+      allow list: if isVerified();
+      allow create, update: if isAdmin() && isValidId(roleId) && isValidRoleDef(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(roleId);
+    }
+
+    // 3. competitions (public read, no PII)
+    match /competitions/{compId} {
+      allow get: if isValidId(compId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(compId) && isValidCompetition(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(compId) && isValidCompetition(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(compId);
+    }
+
+    // 4. participants (public read, no PII)
+    match /participants/{participantId} {
+      allow get: if isValidId(participantId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(participantId) && isValidParticipant(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(participantId) && isValidParticipant(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOperator()
+            && existing().competitionId == 'cerdas-cermat'
+            && existing().isLocked == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['scorePenyisihan', 'scoreSemifinal', 'scoreFinal', 'cerdasRound', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(participantId);
+    }
+
+    // 5. teams (Futsal Putri, public read)
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(teamId) && isValidTeam(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(teamId) && isValidTeam(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(teamId);
+    }
+
+    // 6. players (Futsal Putri, public read)
+    match /players/{playerId} {
+      allow get: if isValidId(playerId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(playerId) && isValidPlayer(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(playerId) && isValidPlayer(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOperator()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['goals', 'yellowCards', 'redCards', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(playerId);
+    }
+
+    // 7. judges (PII email protected)
+    match /judges/{judgeId} {
+      allow get: if isVerified() && isValidId(judgeId) && (isAdmin() || existing().assignedEmail == request.auth.token.email);
+      allow list: if isAdmin() || (isVerified() && resource.data.assignedEmail == request.auth.token.email);
+      allow create: if isAdmin() && isValidId(judgeId) && isValidJudge(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(judgeId) && isValidJudge(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(judgeId);
+    }
+
+    // 8. judgePublicProfiles (no PII, public read for recaps/PDF reports)
+    match /judgePublicProfiles/{judgeId} {
+      allow get: if isValidId(judgeId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(judgeId) && isValidJudgePublicProfile(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(judgeId);
+    }
+
+    // 9. judgingCriteria (public read)
+    match /judgingCriteria/{criteriaId} {
+      allow get: if isValidId(criteriaId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(criteriaId) && isValidCriteria(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(criteriaId);
+    }
+
+    // 10. scores (public read for transparency, strict judge/admin write)
+    match /scores/{scoreId} {
+      allow get: if isValidId(scoreId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(scoreId) && isValidScore(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && (isAdmin() || isJudgeFor(incoming().competitionId));
+      allow update: if isVerified() && isValidId(scoreId) && isValidScore(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().competitionId == existing().competitionId
+        && incoming().participantId == existing().participantId
+        && incoming().judgeId == existing().judgeId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isJudgeFor(existing().competitionId)
+            && existing().isLocked == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['criteriaScores', 'weightedTotal', 'notes', 'isLocked', 'updatedByUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(scoreId);
+    }
+
+    // 11. matchSchedule (public read)
+    match /matchSchedule/{scheduleId} {
+      allow get: if isValidId(scheduleId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(scheduleId) && isValidSchedule(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(scheduleId) && isValidSchedule(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOperator() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(scheduleId);
+    }
+
+    // 12. matchResults (Futsal bracket & live score, public read)
+    match /matchResults/{matchId} {
+      allow get: if isValidId(matchId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(matchId) && isValidMatchResult(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(matchId) && isValidMatchResult(incoming()) && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOperator()
+            && existing().status != 'selesai'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'teamAId', 'teamAName', 'teamAColor', 'teamACode',
+              'teamBId', 'teamBName', 'teamBColor', 'teamBCode',
+              'scoreA', 'scoreB', 'penaltyA', 'penaltyB',
+              'winnerId', 'winnerName', 'status', 'period',
+              'timerSeconds', 'timerRunning', 'timerStartedAtMs',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(matchId);
+    }
+
+    // 13. liveScoreEvents (public read, admin/operator append-only)
+    match /liveScoreEvents/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(eventId) && isValidLiveEvent(incoming())
+        && incoming().createdAt == request.time
+        && (isAdmin() || isOperator());
+      allow update, delete: if isAdmin() && isValidId(eventId);
+    }
+
+    // 14. winners (public read)
+    match /winners/{winnerId} {
+      allow get: if isValidId(winnerId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(winnerId) && isValidWinner(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(winnerId);
+    }
+
+    // 15. activityLogs (immutable audit log, admin read)
+    match /activityLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(logId) && isAnyStaff() && isValidActivityLog(incoming()) && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 16. settings (public read for event title/venue/active match, admin write)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isVerified() && isValidId(settingId) && isValidSetting(incoming()) && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOperator() && settingId == 'main' && incoming().diff(existing()).affectedKeys().hasOnly(['activeFutsalMatchId', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // 17. announcements (public read)
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // 18. classes (23 classes database, public read, no PII)
+    match /classes/{classId} {
+      allow get: if isValidId(classId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(classId) && isValidClassRoom(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(classId) && isValidClassRoom(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(classId);
+    }
+
+    // 19. notifications (realtime public event feed)
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(notifId) && isValidNotification(incoming())
+        && incoming().createdAt == request.time && (isAdmin() || isOperator());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    // 20. gallery (photo & video documentation, public read, admin write)
+    match /gallery/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(itemId) && isValidGalleryItem(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(itemId) && isValidGalleryItem(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+  }
+}

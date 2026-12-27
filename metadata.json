@@ -1,0 +1,6 @@
+{
+  "name": "Sistem Informasi Lomba HUT SMAN 1 Tejakula ke-40 Tahun 2027",
+  "description": "Sistem informasi terintegrasi pengelolaan, penilaian otomatis, bagan futsal putri 23 tim, Live Score realtime, dan laporan hasil lomba HUT SMA Negeri 1 Tejakula ke-40 Tahun 2027.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
