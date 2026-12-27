@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Globe, LogIn, Shield } from 'lucide-react';
+import { Globe, LogIn, LogOut, RefreshCw, Shield } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
@@ -42,7 +42,7 @@ function getInitialAppMode(): AppMode {
 }
 
 function AppShell() {
-  const { user, effectiveRole, loginWithGoogle, schoolLogoSrc, hutLogoSrc } = useApp();
+  const { authReady, user, effectiveRole, loginWithGoogle, logout, schoolLogoSrc, hutLogoSrc } = useApp();
   const [appMode, setAppMode] = useState<AppMode>(getInitialAppMode);
   const [lastNonTvMode, setLastNonTvMode] = useState<'publik' | 'panitia'>('publik');
   const [activePage, setActivePage] = useState<ActivePage>('dashboard');
@@ -71,6 +71,17 @@ function AppShell() {
   const isCommittee =
     Boolean(user) && ['super_admin', 'juri', 'operator'].includes(effectiveRole);
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F5F2] p-4">
+        <div className="text-center space-y-2">
+          <div className="w-8 h-8 border-2 border-[#7B1124] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs font-medium text-slate-600">Memeriksa sesi login...</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!isCommittee) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F5F2] p-4">
@@ -87,7 +98,7 @@ function AppShell() {
               className="h-14 w-14 rounded-xl border border-slate-200 p-1 object-contain"
             />
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-[#7B1124]">
               <Shield className="h-3.5 w-3.5" />
               Akses Dashboard Panitia
@@ -95,15 +106,23 @@ function AppShell() {
             <h1 className="font-display text-xl font-bold text-[#0F2142]">
               HUT SMAN 1 Tejakula ke-40
             </h1>
+            {user && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                Sedang masuk sebagai:{' '}
+                <span className="font-mono font-semibold text-[#0F2142] break-all">
+                  {user.email || user.displayName}
+                </span>
+              </div>
+            )}
             <p className="text-xs leading-relaxed text-slate-600">
               {user
-                ? 'Akun Anda saat ini berstatus Pengunjung Publik. Hubungi Super Admin untuk mengaktifkan peran Panitia, Juri, atau Operator.'
+                ? 'Akun Anda saat ini berstatus Pengunjung Publik. Hubungi Super Admin untuk mengaktifkan peran Panitia, Juri, atau Operator — atau ganti ke akun Google yang terdaftar.'
                 : 'Masuk menggunakan akun Google terdaftar untuk mengakses pengelolaan kelas, penilaian juri, Live Score, dan laporan resmi.'}
             </p>
           </div>
 
           <div className="space-y-2.5 pt-1">
-            {!user && (
+            {!user ? (
               <button
                 onClick={loginWithGoogle}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#7B1124] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#620D1D] cursor-pointer"
@@ -111,6 +130,23 @@ function AppShell() {
                 <LogIn className="h-4 w-4" />
                 Masuk dengan Google
               </button>
+            ) : (
+              <div className="space-y-2">
+                <button
+                  onClick={loginWithGoogle}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#7B1124] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#620D1D] cursor-pointer"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Ganti Akun Google
+                </button>
+                <button
+                  onClick={logout}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[#7B1124]/25 bg-[#FBECEF] px-4 py-2 text-xs font-semibold text-[#7B1124] hover:bg-[#F5DCE1] cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Keluar dari Akun Ini
+                </button>
+              </div>
             )}
             <button
               onClick={() => setAppMode('publik')}
