@@ -389,8 +389,28 @@
         "pointsJuara1": { "type": "number" },
         "pointsJuara2": { "type": "number" },
         "pointsJuara3": { "type": "number" },
+        "pointsParticipant": { "type": "number" },
         "futsalBracketLocked": { "type": "boolean" },
         "publishAllScores": { "type": "boolean" },
+        "standingsLocked": { "type": "boolean" },
+        "standingsLockedAt": { "type": "string", "maxLength": 60 },
+        "standingsLockedBy": { "type": "string", "maxLength": 120 },
+        "standingsPublished": { "type": "boolean" },
+        "requirePublishedForStandings": { "type": "boolean" },
+        "previousStandingsRanks": { "type": "object" },
+        "ceremonyMusicUrl": { "type": "string", "maxLength": 600 },
+        "ceremonyMusicEnabled": { "type": "boolean" },
+        "awardGeneral1Enabled": { "type": "boolean" },
+        "awardGeneral2Enabled": { "type": "boolean" },
+        "awardGeneral3Enabled": { "type": "boolean" },
+        "awardBestArtEnabled": { "type": "boolean" },
+        "awardBestSportEnabled": { "type": "boolean" },
+        "awardMostSportyEnabled": { "type": "boolean" },
+        "awardFavoriteEnabled": { "type": "boolean" },
+        "sportsmanshipLocked": { "type": "boolean" },
+        "sportsmanshipPublished": { "type": "boolean" },
+        "sportsmanshipWinnerClassId": { "type": "string", "maxLength": 64 },
+        "favoriteWinnerClassId": { "type": "string", "maxLength": 64 },
         "seeded": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -431,6 +451,125 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "title", "mediaType", "category", "eventDate", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "SportsmanshipEvaluator": {
+      "title": "SportsmanshipEvaluator",
+      "description": "Daftar penilai resmi yang berwenang mengisi formulir sportivitas (berbasis UID, tanpa PII email).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "roleLabel": { "type": "string", "maxLength": 80 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "roleLabel", "isActive", "createdAt", "updatedAt"]
+    },
+    "SportsmanshipScore": {
+      "title": "SportsmanshipScore",
+      "description": "Nilai mentah sportivitas per kelas dan penilai (5 aspek skala 1-100).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 200 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 60 },
+        "evaluatorUid": { "type": "string", "maxLength": 128 },
+        "evaluatorName": { "type": "string", "maxLength": 120 },
+        "compliance": { "type": "number" },
+        "respectOpponent": { "type": "number" },
+        "respectOfficials": { "type": "number" },
+        "honesty": { "type": "number" },
+        "orderCleanliness": { "type": "number" },
+        "average": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "isLocked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "className", "evaluatorUid", "evaluatorName", "compliance", "respectOpponent", "respectOfficials", "honesty", "orderCleanliness", "average", "isLocked", "createdAt", "updatedAt"]
+    },
+    "SportsmanshipResult": {
+      "title": "SportsmanshipResult",
+      "description": "Hasil rekap resmi penilaian sportivitas per kelas yang telah disahkan panitia.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 60 },
+        "avgCompliance": { "type": "number" },
+        "avgRespectOpponent": { "type": "number" },
+        "avgRespectOfficials": { "type": "number" },
+        "avgHonesty": { "type": "number" },
+        "avgOrderCleanliness": { "type": "number" },
+        "finalScore": { "type": "number" },
+        "evaluatorCount": { "type": "number" },
+        "isOfficial": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "className", "avgCompliance", "avgRespectOpponent", "avgRespectOfficials", "avgHonesty", "avgOrderCleanliness", "finalScore", "evaluatorCount", "isOfficial", "updatedAt"]
+    },
+    "VotingConfig": {
+      "title": "VotingConfig",
+      "description": "Konfigurasi periode, aturan autentikasi, dan kunci voting Kelas Terfavorit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 400 },
+        "startAt": { "type": "string", "maxLength": 40 },
+        "endAt": { "type": "string", "maxLength": 40 },
+        "isOpen": { "type": "boolean" },
+        "isLocked": { "type": "boolean" },
+        "authMode": { "type": "string", "enum": ["login", "code", "both"] },
+        "showLiveResults": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "isOpen", "isLocked", "authMode", "showLiveResults", "updatedAt"]
+    },
+    "VoteAccessCode": {
+      "title": "VoteAccessCode",
+      "description": "Kode akses sekali pakai untuk voting Kelas Terfavorit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40 },
+        "label": { "type": "string", "maxLength": 80 },
+        "isUsed": { "type": "boolean" },
+        "usedByKey": { "type": "string", "maxLength": 128 },
+        "usedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "isUsed", "createdAt", "updatedAt"]
+    },
+    "FavoriteVote": {
+      "title": "FavoriteVote",
+      "description": "Suara tunggal voting Kelas Terfavorit (privat, satu dokumen per pemilih/kode).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 60 },
+        "authMethod": { "type": "string", "enum": ["login", "code"] },
+        "accessCode": { "type": "string", "maxLength": 40 },
+        "voterUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "className", "authMethod", "createdAt"]
+    },
+    "VoteTally": {
+      "title": "VoteTally",
+      "description": "Rekap agregat suara publik per kelas tanpa PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 60 },
+        "count": { "type": "number" },
+        "lastVoteKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "className", "count", "updatedAt"]
     }
   },
   "firestore": {
@@ -453,6 +592,13 @@
     "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Pengumuman resmi kegiatan." },
     "/classes/{classId}": { "schema": { "$ref": "#/entities/ClassRoom" }, "description": "Database 23 kelas peserta HUT ke-40." },
     "/notifications/{notifId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "Notifikasi realtime publik." },
-    "/gallery/{itemId}": { "schema": { "$ref": "#/entities/GalleryItem" }, "description": "Galeri foto dan video dokumentasi kegiatan." }
+    "/gallery/{itemId}": { "schema": { "$ref": "#/entities/GalleryItem" }, "description": "Galeri foto dan video dokumentasi kegiatan." },
+    "/sportsmanshipEvaluators/{evalId}": { "schema": { "$ref": "#/entities/SportsmanshipEvaluator" }, "description": "Penilai resmi penghargaan Kelas Paling Sportif." },
+    "/sportsmanshipScores/{scoreId}": { "schema": { "$ref": "#/entities/SportsmanshipScore" }, "description": "Nilai sportivitas per kelas dari tiap penilai berwenang." },
+    "/sportsmanshipResults/{classId}": { "schema": { "$ref": "#/entities/SportsmanshipResult" }, "description": "Hasil resmi penilaian sportivitas yang telah disahkan panitia." },
+    "/votingConfig/{configId}": { "schema": { "$ref": "#/entities/VotingConfig" }, "description": "Konfigurasi periode dan aturan voting Kelas Terfavorit." },
+    "/voteAccessCodes/{codeId}": { "schema": { "$ref": "#/entities/VoteAccessCode" }, "description": "Kode akses sekali pakai untuk voting." },
+    "/favoriteVotes/{voteId}": { "schema": { "$ref": "#/entities/FavoriteVote" }, "description": "Surat suara tunggal voting Kelas Terfavorit." },
+    "/voteTallies/{classId}": { "schema": { "$ref": "#/entities/VoteTally" }, "description": "Rekap perolehan suara publik per kelas." }
   }
 }

@@ -61,6 +61,16 @@ service cloud.firestore {
       return isAdmin() || isOperator() || (isVerified() && getUserRole() == 'juri');
     }
 
+    function isSportsmanshipEvaluator() {
+      return isVerified()
+        && exists(/databases/$(database)/documents/sportsmanshipEvaluators/$(request.auth.uid))
+        && get(/databases/$(database)/documents/sportsmanshipEvaluators/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function isOptMap(data, field, maxSize) {
+      return !(field in data) || (data[field] is map && data[field].size() <= maxSize);
+    }
+
     function isOptString(data, field, maxLen) {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
@@ -426,8 +436,14 @@ service cloud.firestore {
           'schoolLogoDataUrl', 'hutLogoDataUrl',
           'principalSignatureDataUrl', 'chairmanSignatureDataUrl', 'schoolStampDataUrl',
           'lastBackupAt', 'lastBackupBy', 'lastBackupStatus', 'lastRestoreAt',
-          'pointsJuara1', 'pointsJuara2', 'pointsJuara3',
+          'pointsJuara1', 'pointsJuara2', 'pointsJuara3', 'pointsParticipant',
           'futsalBracketLocked', 'publishAllScores',
+          'standingsLocked', 'standingsLockedAt', 'standingsLockedBy', 'standingsPublished',
+          'requirePublishedForStandings', 'previousStandingsRanks',
+          'ceremonyMusicUrl', 'ceremonyMusicEnabled',
+          'awardGeneral1Enabled', 'awardGeneral2Enabled', 'awardGeneral3Enabled',
+          'awardBestArtEnabled', 'awardBestSportEnabled', 'awardMostSportyEnabled', 'awardFavoriteEnabled',
+          'sportsmanshipLocked', 'sportsmanshipPublished', 'sportsmanshipWinnerClassId', 'favoriteWinnerClassId',
           'seeded', 'updatedAt'
         ])
         && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
@@ -455,8 +471,28 @@ service cloud.firestore {
         && isOptNumber(data, 'pointsJuara1', 0, 100)
         && isOptNumber(data, 'pointsJuara2', 0, 100)
         && isOptNumber(data, 'pointsJuara3', 0, 100)
+        && isOptNumber(data, 'pointsParticipant', 0, 100)
         && isOptBool(data, 'futsalBracketLocked')
         && isOptBool(data, 'publishAllScores')
+        && isOptBool(data, 'standingsLocked')
+        && isOptString(data, 'standingsLockedAt', 60)
+        && isOptString(data, 'standingsLockedBy', 120)
+        && isOptBool(data, 'standingsPublished')
+        && isOptBool(data, 'requirePublishedForStandings')
+        && isOptMap(data, 'previousStandingsRanks', 60)
+        && isOptString(data, 'ceremonyMusicUrl', 600)
+        && isOptBool(data, 'ceremonyMusicEnabled')
+        && isOptBool(data, 'awardGeneral1Enabled')
+        && isOptBool(data, 'awardGeneral2Enabled')
+        && isOptBool(data, 'awardGeneral3Enabled')
+        && isOptBool(data, 'awardBestArtEnabled')
+        && isOptBool(data, 'awardBestSportEnabled')
+        && isOptBool(data, 'awardMostSportyEnabled')
+        && isOptBool(data, 'awardFavoriteEnabled')
+        && isOptBool(data, 'sportsmanshipLocked')
+        && isOptBool(data, 'sportsmanshipPublished')
+        && isOptString(data, 'sportsmanshipWinnerClassId', 64)
+        && isOptString(data, 'favoriteWinnerClassId', 64)
         && isOptBool(data, 'seeded')
         && data.updatedAt is timestamp;
     }
@@ -491,6 +527,120 @@ service cloud.firestore {
         && data.eventDate is string && data.eventDate.size() <= 40
         && data.createdByUid is string && data.createdByUid == request.auth.uid
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSportsmanshipEvaluator(data) {
+      return data.keys().hasAll(['id', 'name', 'roleLabel', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'roleLabel', 'isActive', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.roleLabel is string && data.roleLabel.size() >= 1 && data.roleLabel.size() <= 80
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSportsmanshipScore(data) {
+      return data.keys().hasAll([
+          'id', 'classId', 'className', 'evaluatorUid', 'evaluatorName',
+          'compliance', 'respectOpponent', 'respectOfficials', 'honesty', 'orderCleanliness',
+          'average', 'isLocked', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'classId', 'className', 'evaluatorUid', 'evaluatorName',
+          'compliance', 'respectOpponent', 'respectOfficials', 'honesty', 'orderCleanliness',
+          'average', 'notes', 'isLocked', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 200
+        && data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 60
+        && data.evaluatorUid is string && data.evaluatorUid.size() >= 1 && data.evaluatorUid.size() <= 128
+        && data.evaluatorName is string && data.evaluatorName.size() >= 1 && data.evaluatorName.size() <= 120
+        && data.compliance is number && data.compliance >= 1 && data.compliance <= 100
+        && data.respectOpponent is number && data.respectOpponent >= 1 && data.respectOpponent <= 100
+        && data.respectOfficials is number && data.respectOfficials >= 1 && data.respectOfficials <= 100
+        && data.honesty is number && data.honesty >= 1 && data.honesty <= 100
+        && data.orderCleanliness is number && data.orderCleanliness >= 1 && data.orderCleanliness <= 100
+        && data.average is number && data.average >= 1 && data.average <= 100
+        && isOptString(data, 'notes', 400)
+        && data.isLocked is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSportsmanshipResult(data) {
+      return data.keys().hasAll([
+          'id', 'classId', 'className',
+          'avgCompliance', 'avgRespectOpponent', 'avgRespectOfficials', 'avgHonesty', 'avgOrderCleanliness',
+          'finalScore', 'evaluatorCount', 'isOfficial', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'classId', 'className',
+          'avgCompliance', 'avgRespectOpponent', 'avgRespectOfficials', 'avgHonesty', 'avgOrderCleanliness',
+          'finalScore', 'evaluatorCount', 'isOfficial', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 60
+        && data.avgCompliance is number && data.avgCompliance >= 0 && data.avgCompliance <= 100
+        && data.avgRespectOpponent is number && data.avgRespectOpponent >= 0 && data.avgRespectOpponent <= 100
+        && data.avgRespectOfficials is number && data.avgRespectOfficials >= 0 && data.avgRespectOfficials <= 100
+        && data.avgHonesty is number && data.avgHonesty >= 0 && data.avgHonesty <= 100
+        && data.avgOrderCleanliness is number && data.avgOrderCleanliness >= 0 && data.avgOrderCleanliness <= 100
+        && data.finalScore is number && data.finalScore >= 0 && data.finalScore <= 100
+        && data.evaluatorCount is number && data.evaluatorCount >= 0 && data.evaluatorCount <= 100
+        && data.isOfficial is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVotingConfig(data) {
+      return data.keys().hasAll(['id', 'title', 'isOpen', 'isLocked', 'authMode', 'showLiveResults', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'description', 'startAt', 'endAt', 'isOpen', 'isLocked', 'authMode', 'showLiveResults', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isOptString(data, 'description', 400)
+        && isOptString(data, 'startAt', 40)
+        && isOptString(data, 'endAt', 40)
+        && data.isOpen is bool
+        && data.isLocked is bool
+        && data.authMode in ['login', 'code', 'both']
+        && data.showLiveResults is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVoteAccessCode(data) {
+      return data.keys().hasAll(['id', 'isUsed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'label', 'isUsed', 'usedByKey', 'usedAt', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 4 && data.id.size() <= 40
+        && isOptString(data, 'label', 80)
+        && data.isUsed is bool
+        && isOptString(data, 'usedByKey', 128)
+        && isOptString(data, 'usedAt', 60)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavoriteVote(data) {
+      return data.keys().hasAll(['id', 'classId', 'className', 'authMethod', 'createdAt'])
+        && data.keys().hasOnly(['id', 'classId', 'className', 'authMethod', 'accessCode', 'voterUid', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 60
+        && data.authMethod in ['login', 'code']
+        && isOptString(data, 'accessCode', 40)
+        && isOptString(data, 'voterUid', 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVoteTally(data) {
+      return data.keys().hasAll(['id', 'classId', 'className', 'count', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'classId', 'className', 'count', 'lastVoteKey', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 60
+        && data.count is number && data.count >= 0 && data.count <= 100000
+        && isOptString(data, 'lastVoteKey', 128)
         && data.updatedAt is timestamp;
     }
 
@@ -765,6 +915,162 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(itemId) && isValidGalleryItem(incoming())
         && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // 21. sportsmanshipEvaluators (UID-based authorized evaluators, no PII email)
+    match /sportsmanshipEvaluators/{evalId} {
+      allow get: if isVerified() && isValidId(evalId) && (isAdmin() || request.auth.uid == evalId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(evalId) && isValidSportsmanshipEvaluator(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(evalId) && isValidSportsmanshipEvaluator(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(evalId);
+    }
+
+    // 22. sportsmanshipScores (raw evaluator forms — private to admin & evaluator owner)
+    match /sportsmanshipScores/{scoreId} {
+      allow get: if isVerified() && isValidId(scoreId) && (isAdmin() || existing().evaluatorUid == request.auth.uid);
+      allow list: if isAdmin() || (isVerified() && resource.data.evaluatorUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(scoreId) && isValidSportsmanshipScore(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isSportsmanshipEvaluator()
+            && incoming().evaluatorUid == request.auth.uid
+            && incoming().isLocked == false
+            && (!exists(/databases/$(database)/documents/settings/main) || get(/databases/$(database)/documents/settings/main).data.sportsmanshipLocked != true)
+          )
+        );
+      allow update: if isVerified() && isValidId(scoreId) && isValidSportsmanshipScore(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().classId == existing().classId
+        && incoming().evaluatorUid == existing().evaluatorUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isSportsmanshipEvaluator()
+            && existing().evaluatorUid == request.auth.uid
+            && existing().isLocked == false
+            && (!exists(/databases/$(database)/documents/settings/main) || get(/databases/$(database)/documents/settings/main).data.sportsmanshipLocked != true)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'compliance', 'respectOpponent', 'respectOfficials', 'honesty', 'orderCleanliness',
+              'average', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(scoreId);
+    }
+
+    // 23. sportsmanshipResults (ratified official public summary)
+    match /sportsmanshipResults/{classId} {
+      allow get: if isValidId(classId) && (existing().isOfficial == true || isAdmin());
+      allow list: if resource.data.isOfficial == true || isAdmin();
+      allow create, update: if isAdmin() && isValidId(classId) && isValidSportsmanshipResult(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(classId);
+    }
+
+    // 24. votingConfig (public read of voting rules/period, admin write)
+    match /votingConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(configId) && isValidVotingConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // 25. voteAccessCodes (single-use codes — no public list to prevent scraping)
+    match /voteAccessCodes/{codeId} {
+      allow get: if isValidId(codeId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(codeId) && isValidVoteAccessCode(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(codeId) && isValidVoteAccessCode(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().isUsed == false
+            && incoming().isUsed == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isUsed', 'usedByKey', 'usedAt', 'updatedAt'])
+            && exists(/databases/$(database)/documents/votingConfig/main)
+            && get(/databases/$(database)/documents/votingConfig/main).data.isOpen == true
+            && get(/databases/$(database)/documents/votingConfig/main).data.isLocked == false
+            && get(/databases/$(database)/documents/votingConfig/main).data.authMode in ['code', 'both']
+            && existsAfter(/databases/$(database)/documents/favoriteVotes/$(incoming().usedByKey))
+          )
+        );
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    // 26. favoriteVotes (immutable single ballot per user/code, no public list)
+    match /favoriteVotes/{voteId} {
+      allow get: if isValidId(voteId) && (isAdmin() || (isVerified() && voteId == request.auth.uid));
+      allow list: if isAdmin();
+      allow create: if isValidId(voteId) && isValidFavoriteVote(incoming())
+        && incoming().id == voteId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/votingConfig/main)
+        && get(/databases/$(database)/documents/votingConfig/main).data.isOpen == true
+        && get(/databases/$(database)/documents/votingConfig/main).data.isLocked == false
+        && exists(/databases/$(database)/documents/classes/$(incoming().classId))
+        && (
+          (
+            incoming().authMethod == 'login'
+            && isVerified()
+            && voteId == request.auth.uid
+            && incoming().voterUid == request.auth.uid
+            && get(/databases/$(database)/documents/votingConfig/main).data.authMode in ['login', 'both']
+          )
+          || (
+            incoming().authMethod == 'code'
+            && ('accessCode' in incoming())
+            && isValidId(incoming().accessCode)
+            && voteId == ('code_' + incoming().accessCode)
+            && get(/databases/$(database)/documents/votingConfig/main).data.authMode in ['code', 'both']
+            && exists(/databases/$(database)/documents/voteAccessCodes/$(incoming().accessCode))
+            && get(/databases/$(database)/documents/voteAccessCodes/$(incoming().accessCode)).data.isUsed == false
+            && getAfter(/databases/$(database)/documents/voteAccessCodes/$(incoming().accessCode)).data.isUsed == true
+          )
+        )
+        && exists(/databases/$(database)/documents/voteTallies/$(incoming().classId))
+        && getAfter(/databases/$(database)/documents/voteTallies/$(incoming().classId)).data.count
+           == get(/databases/$(database)/documents/voteTallies/$(incoming().classId)).data.count + 1;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(voteId);
+    }
+
+    // 27. voteTallies (public aggregated vote counts per class, atomic with favoriteVotes)
+    match /voteTallies/{classId} {
+      allow get: if isValidId(classId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(classId) && isValidVoteTally(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(classId) && isValidVoteTally(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().classId == existing().classId
+            && incoming().className == existing().className
+            && incoming().count == existing().count + 1
+            && ('lastVoteKey' in incoming())
+            && isValidId(incoming().lastVoteKey)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'lastVoteKey', 'updatedAt'])
+            && exists(/databases/$(database)/documents/votingConfig/main)
+            && get(/databases/$(database)/documents/votingConfig/main).data.isOpen == true
+            && get(/databases/$(database)/documents/votingConfig/main).data.isLocked == false
+            && !exists(/databases/$(database)/documents/favoriteVotes/$(incoming().lastVoteKey))
+            && existsAfter(/databases/$(database)/documents/favoriteVotes/$(incoming().lastVoteKey))
+            && getAfter(/databases/$(database)/documents/favoriteVotes/$(incoming().lastVoteKey)).data.classId == classId
+          )
+        );
+      allow delete: if isAdmin() && isValidId(classId);
     }
   }
 }

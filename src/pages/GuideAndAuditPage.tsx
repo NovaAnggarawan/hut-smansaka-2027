@@ -24,6 +24,7 @@ import {
 } from '../utils/bracketGenerator';
 import { SEED_FUTSAL_TEAMS } from '../data/seedData';
 import { useApp } from '../context/AppContext';
+import { runV5SimulationSuite, type SimulationCheck } from '../utils/championship';
 
 type GuideTab = 'admin' | 'juri' | 'operator' | 'publik' | 'deployment' | 'uji';
 
@@ -167,6 +168,7 @@ export default function GuideAndAuditPage({ publicOnly = false }: GuideAndAuditP
   const { dbOnline, classes, competitions, teams, matches } = useApp();
   const [tab, setTab] = useState<GuideTab>(publicOnly ? 'publik' : 'admin');
   const [testResults, setTestResults] = useState<SelfTestResult[] | null>(null);
+  const [v5SimResults, setV5SimResults] = useState<SimulationCheck[] | null>(null);
 
   const visibleTabs: Array<{ id: GuideTab; label: string; icon: React.ComponentType<{ className?: string }> }> = publicOnly
     ? [{ id: 'publik', label: 'Panduan Pengunjung Publik', icon: Globe }]
@@ -374,6 +376,49 @@ export default function GuideAndAuditPage({ publicOnly = false }: GuideAndAuditP
               ))}
             </div>
           )}
+
+          {/* Simulasi Pengujian V5 (23 Kelas — Terisolasi di Memori) */}
+          <div className="border-t border-[#E4E0D9] pt-5 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h4 className="font-display text-base font-bold text-[#0F2142]">
+                  Simulasi Pengujian V5 (23 Kelas di Memori)
+                </h4>
+                <p className="text-xs text-[#6B7280]">
+                  Menguji 9 skenario Kejuaraan Umum: akumulasi poin, draft/duplikat diabaikan, tie-break Juara 1, seri mutlak, pembaruan otomatis, rata-rata sportivitas, isolasi voting, kunci pengumuman, dan 7 penghargaan khusus. Tidak menulis ke database resmi.
+                </p>
+              </div>
+              <button
+                onClick={() => setV5SimResults(runV5SimulationSuite())}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0F2142] px-4 py-2 text-xs font-bold text-white hover:bg-[#193363] cursor-pointer shrink-0"
+              >
+                <Play className="h-3.5 w-3.5" />
+                Jalankan Simulasi V5
+              </button>
+            </div>
+            {v5SimResults && (
+              <div className="divide-y divide-[#ECE9E2] rounded-xl border border-[#E4E0D9] overflow-hidden">
+                {v5SimResults.map((r) => (
+                  <div key={r.id} className="flex items-start justify-between gap-4 px-4 py-3 text-xs bg-white">
+                    <div className="flex items-start gap-2.5">
+                      {r.passed ? (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+                      )}
+                      <div>
+                        <p className="font-bold text-[#0F2142]">{r.label}</p>
+                        <p className="text-[#6B7280] mt-0.5">{r.detail}</p>
+                      </div>
+                    </div>
+                    <span className={`shrink-0 font-bold uppercase ${r.passed ? 'text-emerald-700' : 'text-red-700'}`}>
+                      {r.passed ? 'LULUS' : 'GAGAL'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Award, CheckSquare, Download, FileBadge, Printer, Square, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { resolveSpecialAwards, type SpecialAwardSummary } from '../utils/championship';
 import {
   exportBulkCertificatesPDF,
   exportCertificatePDF,
@@ -15,13 +16,46 @@ const TEMPLATES: Array<{
   accent: string;
   border: string;
 }> = [
-  { id: 'Juara 1', label: 'Juara 1', desc: 'Piagam emas bagi peraih Juara 1', accent: 'text-[#8A640E]', border: 'border-[#C8961E]' },
-  { id: 'Juara 2', label: 'Juara 2', desc: 'Piagam perak bagi peraih Juara 2', accent: 'text-slate-600', border: 'border-slate-400' },
-  { id: 'Juara 3', label: 'Juara 3', desc: 'Piagam perunggu bagi peraih Juara 3', accent: 'text-amber-800', border: 'border-amber-700' },
+  { id: 'Juara 1', label: 'Juara 1', desc: 'Piagam emas peraih Juara 1 cabang', accent: 'text-[#8A640E]', border: 'border-[#C8961E]' },
+  { id: 'Juara 2', label: 'Juara 2', desc: 'Piagam perak peraih Juara 2 cabang', accent: 'text-slate-600', border: 'border-slate-400' },
+  { id: 'Juara 3', label: 'Juara 3', desc: 'Piagam perunggu peraih Juara 3 cabang', accent: 'text-amber-800', border: 'border-amber-700' },
+  { id: 'Juara Umum 1', label: 'Juara Umum 1', desc: 'Piagam emas Juara Umum 1 HUT ke-40', accent: 'text-[#8A640E]', border: 'border-[#C8961E]' },
+  { id: 'Juara Umum 2', label: 'Juara Umum 2', desc: 'Piagam perak Juara Umum 2 HUT ke-40', accent: 'text-slate-600', border: 'border-slate-400' },
+  { id: 'Juara Umum 3', label: 'Juara Umum 3', desc: 'Piagam perunggu Juara Umum 3 HUT ke-40', accent: 'text-amber-800', border: 'border-amber-700' },
+  { id: 'Kelas Terbaik Bidang Seni', label: 'Terbaik Seni', desc: 'Senam Irama, Paduan Suara & Cerdas Cermat', accent: 'text-[#7B1124]', border: 'border-[#7B1124]' },
+  { id: 'Kelas Terbaik Bidang Olahraga', label: 'Terbaik Olahraga', desc: 'Baris Berbaris (LBB) & Futsal Putri', accent: 'text-[#0F2142]', border: 'border-[#0F2142]' },
+  { id: 'Kelas Paling Sportif', label: 'Paling Sportif', desc: 'Penilaian resmi 5 aspek sportivitas', accent: 'text-emerald-700', border: 'border-emerald-600' },
+  { id: 'Kelas Terfavorit', label: 'Terfavorit', desc: 'Pemenang voting publik kelas terfavorit', accent: 'text-amber-700', border: 'border-amber-600' },
   { id: 'Peserta', label: 'Peserta', desc: 'Sertifikat keikutsertaan peserta / tim', accent: 'text-emerald-700', border: 'border-emerald-600' },
   { id: 'Juri', label: 'Juri', desc: 'Sertifikat penghargaan dewan juri', accent: 'text-[#0F2142]', border: 'border-[#0F2142]' },
   { id: 'Panitia', label: 'Panitia', desc: 'Sertifikat pengabdian panitia HUT ke-40', accent: 'text-[#7B1124]', border: 'border-[#7B1124]' },
 ];
+
+const SPECIAL_TEMPLATE_KEY: Partial<Record<CertificateTemplateType, SpecialAwardSummary['key']>> = {
+  'Juara Umum 1': 'general1',
+  'Juara Umum 2': 'general2',
+  'Juara Umum 3': 'general3',
+  'Kelas Terbaik Bidang Seni': 'bestArt',
+  'Kelas Terbaik Bidang Olahraga': 'bestSport',
+  'Kelas Paling Sportif': 'mostSporty',
+  'Kelas Terfavorit': 'favorite',
+};
+
+const TEMPLATE_CODE: Record<CertificateTemplateType, string> = {
+  'Juara 1': 'J1',
+  'Juara 2': 'J2',
+  'Juara 3': 'J3',
+  'Juara Umum 1': 'JU1',
+  'Juara Umum 2': 'JU2',
+  'Juara Umum 3': 'JU3',
+  'Kelas Terbaik Bidang Seni': 'KSN',
+  'Kelas Terbaik Bidang Olahraga': 'KOR',
+  'Kelas Paling Sportif': 'KSP',
+  'Kelas Terfavorit': 'KFV',
+  Peserta: 'PS',
+  Juri: 'JR',
+  Panitia: 'PN',
+};
 
 interface RecipientOption {
   id: string;
@@ -34,11 +68,15 @@ interface RecipientOption {
 export default function CertificatesPage() {
   const {
     settings,
+    classes,
     competitions,
     participants,
     teams,
     judgePublicProfiles,
     winners,
+    sportsmanshipResults,
+    voteTallies,
+    votingConfig,
     schoolLogoSrc,
     hutLogoSrc,
     showToast,
@@ -65,20 +103,39 @@ export default function CertificatesPage() {
     return m;
   }, [competitions]);
 
+  const specialAwards = useMemo(
+    () =>
+      resolveSpecialAwards({
+        settings,
+        classes,
+        winners,
+        sportsmanshipResults,
+        voteTallies,
+        votingLocked: Boolean(votingConfig.isLocked),
+      }),
+    [settings, classes, winners, sportsmanshipResults, voteTallies, votingConfig.isLocked]
+  );
+
   // Build recipient candidates dynamically from live database for active template
   const candidates: RecipientOption[] = useMemo(() => {
-    const prefix =
-      template === 'Juara 1'
-        ? 'J1'
-        : template === 'Juara 2'
-        ? 'J2'
-        : template === 'Juara 3'
-        ? 'J3'
-        : template === 'Peserta'
-        ? 'PS'
-        : template === 'Juri'
-        ? 'JR'
-        : 'PN';
+    const prefix = TEMPLATE_CODE[template] || 'SR';
+
+    if (SPECIAL_TEMPLATE_KEY[template]) {
+      const awardKey = SPECIAL_TEMPLATE_KEY[template]!;
+      const award = specialAwards.find((a) => a.key === awardKey);
+      if (award && award.winnerName && award.winnerName !== '-') {
+        return [
+          {
+            id: `sp-${award.key}`,
+            name: `Kelas ${award.winnerName}`,
+            competitionName: award.subtitle,
+            awardLabel: award.title,
+            certNo: `001/${prefix}/PAN-HUT/SMANTEK/VIII/${eventYear}`,
+          },
+        ];
+      }
+      return [];
+    }
 
     if (template === 'Juara 1' || template === 'Juara 2' || template === 'Juara 3') {
       const list: RecipientOption[] = [];
@@ -147,7 +204,7 @@ export default function CertificatesPage() {
       });
     }
     return committeeSeed;
-  }, [template, winners, participants, teams, judgePublicProfiles, compMap, eventYear, settings.chairmanName, settings.secretaryName]);
+  }, [template, specialAwards, winners, participants, teams, judgePublicProfiles, compMap, eventYear, settings.chairmanName, settings.secretaryName]);
 
   const activeTemplateMeta = TEMPLATES.find((t) => t.id === template) || TEMPLATES[0];
 
@@ -157,11 +214,18 @@ export default function CertificatesPage() {
       t === 'Juri' ? 'Dewan Juri' : t === 'Panitia' ? 'Panitia Pelaksana' : t
     );
     setBulkSelected({});
-    const code =
-      t === 'Juara 1' ? 'J1' : t === 'Juara 2' ? 'J2' : t === 'Juara 3' ? 'J3' : t === 'Peserta' ? 'PS' : t === 'Juri' ? 'JR' : 'PN';
+    const code = TEMPLATE_CODE[t] || 'SR';
     setCertificateNo(`001/${code}/PAN-HUT/SMANTEK/VIII/${eventYear}`);
     if (t === 'Panitia') {
       setCompetitionName(`HUT SMA Negeri 1 Tejakula ke-40 Tahun ${eventYear}`);
+    } else if (SPECIAL_TEMPLATE_KEY[t]) {
+      const award = specialAwards.find((a) => a.key === SPECIAL_TEMPLATE_KEY[t]);
+      if (award) {
+        setCompetitionName(award.subtitle);
+        if (award.winnerName && award.winnerName !== '-') {
+          setRecipientName(`Kelas ${award.winnerName}`);
+        }
+      }
     }
   };
 
@@ -241,7 +305,7 @@ export default function CertificatesPage() {
             Pembuatan Piagam Resmi & Cetak Massal
           </h2>
           <p className="text-xs text-slate-600">
-            6 template otomatis dilengkapi dua logo, penomoran surat, tanda tangan Kepala Sekolah & Ketua Panitia, serta cap sekolah yang diunggah di Pengaturan.
+            13 template otomatis (termasuk Juara Umum 1–3 & Penghargaan Khusus V5) dilengkapi dua logo, penomoran surat, tanda tangan Kepala Sekolah & Ketua Panitia, serta cap sekolah.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -448,7 +512,11 @@ export default function CertificatesPage() {
               {/* Body */}
               <div className="relative my-2 text-center space-y-1 sm:space-y-2">
                 <h3 className={`font-display text-lg sm:text-3xl font-bold tracking-wide ${activeTemplateMeta.accent}`}>
-                  {template === 'Juara 1' || template === 'Juara 2' || template === 'Juara 3'
+                  {template === 'Juara 1' ||
+                  template === 'Juara 2' ||
+                  template === 'Juara 3' ||
+                  template.startsWith('Juara Umum') ||
+                  template.startsWith('Kelas ')
                     ? 'PIAGAM PENGHARGAAN'
                     : 'SERTIFIKAT PENGHARGAAN'}
                 </h3>

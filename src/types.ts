@@ -340,9 +340,115 @@ export interface AppSettings {
   pointsJuara1?: number;
   pointsJuara2?: number;
   pointsJuara3?: number;
+  pointsParticipant?: number;
   futsalBracketLocked?: boolean;
   publishAllScores?: boolean;
+  standingsLocked?: boolean;
+  standingsLockedAt?: string;
+  standingsLockedBy?: string;
+  standingsPublished?: boolean;
+  requirePublishedForStandings?: boolean;
+  previousStandingsRanks?: Record<string, number>;
+  ceremonyMusicUrl?: string;
+  ceremonyMusicEnabled?: boolean;
+  awardGeneral1Enabled?: boolean;
+  awardGeneral2Enabled?: boolean;
+  awardGeneral3Enabled?: boolean;
+  awardBestArtEnabled?: boolean;
+  awardBestSportEnabled?: boolean;
+  awardMostSportyEnabled?: boolean;
+  awardFavoriteEnabled?: boolean;
+  sportsmanshipLocked?: boolean;
+  sportsmanshipPublished?: boolean;
+  sportsmanshipWinnerClassId?: string;
+  favoriteWinnerClassId?: string;
   seeded?: boolean;
+  updatedAt?: unknown;
+}
+
+export interface SportsmanshipEvaluator {
+  id: string; // user UID
+  name: string;
+  roleLabel: string;
+  isActive: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SportsmanshipScore {
+  id: string; // `${classId}__${evaluatorUid}`
+  classId: string;
+  className: string;
+  evaluatorUid: string;
+  evaluatorName: string;
+  compliance: number;
+  respectOpponent: number;
+  respectOfficials: number;
+  honesty: number;
+  orderCleanliness: number;
+  average: number;
+  notes?: string;
+  isLocked: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SportsmanshipResult {
+  id: string; // classId
+  classId: string;
+  className: string;
+  avgCompliance: number;
+  avgRespectOpponent: number;
+  avgRespectOfficials: number;
+  avgHonesty: number;
+  avgOrderCleanliness: number;
+  finalScore: number;
+  evaluatorCount: number;
+  isOfficial: boolean;
+  updatedAt?: unknown;
+}
+
+export type VotingAuthMode = 'login' | 'code' | 'both';
+
+export interface VotingConfig {
+  id: string; // 'main'
+  title: string;
+  description?: string;
+  startAt?: string;
+  endAt?: string;
+  isOpen: boolean;
+  isLocked: boolean;
+  authMode: VotingAuthMode;
+  showLiveResults: boolean;
+  updatedAt?: unknown;
+}
+
+export interface VoteAccessCode {
+  id: string; // normalized uppercase code
+  label?: string;
+  isUsed: boolean;
+  usedByKey?: string;
+  usedAt?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FavoriteVote {
+  id: string; // uid or `code_${code}`
+  classId: string;
+  className: string;
+  authMethod: 'login' | 'code';
+  accessCode?: string;
+  voterUid?: string;
+  createdAt?: unknown;
+}
+
+export interface VoteTally {
+  id: string; // classId
+  classId: string;
+  className: string;
+  count: number;
+  lastVoteKey?: string;
   updatedAt?: unknown;
 }
 
@@ -388,9 +494,13 @@ export type AdminPage =
   | 'pengaturan'
   | 'log-aktivitas'
   | 'demo'
-  | 'panduan';
+  | 'panduan'
+  | 'klasemen-umum'
+  | 'penghargaan-khusus'
+  | 'pengumuman-umum'
+  | 'laporan-akhir';
 
-// Public Portal Menu Pages (V2 + V3 + V4)
+// Public Portal Menu Pages (V2 + V3 + V4 + V5)
 export type PublicPage =
   | 'beranda'
   | 'profil'
@@ -403,6 +513,8 @@ export type PublicPage =
   | 'hasil-penilaian-publik'
   | 'peringkat-publik'
   | 'rekap-juara-publik'
+  | 'klasemen-umum-publik'
+  | 'voting-publik'
   | 'galeri-publik'
   | 'qr-publik'
   | 'pencarian-publik'

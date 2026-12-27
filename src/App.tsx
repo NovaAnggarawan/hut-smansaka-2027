@@ -30,6 +30,10 @@ import GlobalSearchPage from './pages/GlobalSearchPage';
 import BackupRestorePage from './pages/BackupRestorePage';
 import DemoSandboxPage from './pages/DemoSandboxPage';
 import GuideAndAuditPage from './pages/GuideAndAuditPage';
+import GeneralChampionshipPage from './pages/GeneralChampionshipPage';
+import SpecialAwardsPage from './pages/SpecialAwardsPage';
+import GrandAnnouncementPage from './pages/GrandAnnouncementPage';
+import FinalReportPage from './pages/FinalReportPage';
 import type { ActivePage, AppMode } from './types';
 
 function getInitialAppMode(): AppMode {
@@ -200,6 +204,14 @@ function AppShell() {
       case 'rekap-juara':
       case 'rekapitulasi':
         return <RecapPage />;
+      case 'klasemen-umum':
+        return <GeneralChampionshipPage />;
+      case 'penghargaan-khusus':
+        return <SpecialAwardsPage />;
+      case 'pengumuman-umum':
+        return <GrandAnnouncementPage />;
+      case 'laporan-akhir':
+        return <FinalReportPage />;
       case 'pengumuman-juara':
         return <WinnerAnnouncementPage />;
       case 'sertifikat':

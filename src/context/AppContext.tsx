@@ -16,6 +16,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -48,8 +49,14 @@ import {
   type NotificationItem,
   type Participant,
   type ScoreRecord,
+  type SportsmanshipEvaluator,
+  type SportsmanshipResult,
+  type SportsmanshipScore,
   type UserProfile,
   type UserRole,
+  type VoteAccessCode,
+  type VoteTally,
+  type VotingConfig,
   type WinnerRecord,
 } from '../types';
 import {
@@ -112,12 +119,20 @@ interface AppContextValue {
   gallery: GalleryItem[];
   activityLogs: ActivityLog[];
   usersList: UserProfile[];
+  sportsmanshipEvaluators: SportsmanshipEvaluator[];
+  sportsmanshipScores: SportsmanshipScore[];
+  sportsmanshipResults: SportsmanshipResult[];
+  votingConfig: VotingConfig;
+  voteTallies: VoteTally[];
+  voteAccessCodes: VoteAccessCode[];
+  isSportsmanshipEvaluatorUser: boolean;
   schoolLogoSrc: string;
   hutLogoSrc: string;
 
   // Actions
   refreshAll: () => Promise<void>;
   refreshAdminLists: () => Promise<void>;
+  refreshV5Data: () => Promise<void>;
   logActivity: (action: string, targetType: string, targetId: string, detail: string) => Promise<void>;
   pushNotification: (category: NotificationItem['category'], title: string, message: string) => Promise<void>;
   seedInitialData: () => Promise<void>;
@@ -158,6 +173,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [sportsmanshipEvaluators, setSportsmanshipEvaluators] = useState<SportsmanshipEvaluator[]>([]);
+  const [sportsmanshipScores, setSportsmanshipScores] = useState<SportsmanshipScore[]>([]);
+  const [sportsmanshipResults, setSportsmanshipResults] = useState<SportsmanshipResult[]>([]);
+  const [votingConfig, setVotingConfig] = useState<VotingConfig>({
+    id: 'main',
+    title: 'Voting Kelas Terfavorit HUT ke-40 Tahun 2027',
+    description: 'Pilih satu kelas favorit Anda selama rangkaian HUT SMA Negeri 1 Tejakula ke-40. Hasil voting tidak memengaruhi poin Juara Umum.',
+    isOpen: false,
+    isLocked: false,
+    authMode: 'both',
+    showLiveResults: true,
+  });
+  const [voteTallies, setVoteTallies] = useState<VoteTally[]>([]);
+  const [voteAccessCodes, setVoteAccessCodes] = useState<VoteAccessCode[]>([]);
+  const [isSportsmanshipEvaluatorUser, setIsSportsmanshipEvaluatorUser] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const schoolLogoSrc = settings.schoolLogoDataUrl || SCHOOL_LOGO_URL;
@@ -327,6 +357,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authReady, user, isAdmin]);
 
+  const refreshV5Data = useCallback(async () => {
+    try {
+      const [srSnap, vcSnap, vtSnap] = await Promise.all([
+        getDocs(query(collection(db, 'sportsmanshipResults'), limit(60))),
+        getDoc(doc(db, 'votingConfig', 'main')),
+        getDocs(query(collection(db, 'voteTallies'), limit(60))),
+      ]);
+      setSportsmanshipResults(
+        srSnap.docs
+          .map((d) => d.data() as SportsmanshipResult)
+          .filter((r) => r.isOfficial)
+          .sort((a, b) => b.finalScore - a.finalScore)
+      );
+      if (vcSnap.exists()) {
+        setVotingConfig(vcSnap.data() as VotingConfig);
+      }
+      setVoteTallies(
+        vtSnap.docs
+          .map((d) => d.data() as VoteTally)
+          .sort((a, b) => b.count - a.count)
+      );
+    } catch (err) {
+      console.error('Gagal memuat data V5 publik:', err);
+    }
+
+    if (!authReady || !user) {
+      setIsSportsmanshipEvaluatorUser(false);
+      setSportsmanshipScores([]);
+      setSportsmanshipEvaluators([]);
+      setVoteAccessCodes([]);
+      return;
+    }
+
+    try {
+      const evalDoc = await getDoc(doc(db, 'sportsmanshipEvaluators', user.uid));
+      const isEval = evalDoc.exists() && Boolean((evalDoc.data() as SportsmanshipEvaluator).isActive);
+      setIsSportsmanshipEvaluatorUser(isEval);
+
+      if (isAdmin) {
+        const [evSnap, scSnap, codeSnap] = await Promise.all([
+          getDocs(query(collection(db, 'sportsmanshipEvaluators'), limit(100))),
+          getDocs(query(collection(db, 'sportsmanshipScores'), limit(400))),
+          getDocs(query(collection(db, 'voteAccessCodes'), limit(500))),
+        ]);
+        setSportsmanshipEvaluators(evSnap.docs.map((d) => d.data() as SportsmanshipEvaluator));
+        setSportsmanshipScores(scSnap.docs.map((d) => d.data() as SportsmanshipScore));
+        setVoteAccessCodes(codeSnap.docs.map((d) => d.data() as VoteAccessCode));
+      } else if (isEval) {
+        const scSnap = await getDocs(
+          query(
+            collection(db, 'sportsmanshipScores'),
+            where('evaluatorUid', '==', user.uid),
+            limit(100)
+          )
+        );
+        setSportsmanshipScores(scSnap.docs.map((d) => d.data() as SportsmanshipScore));
+      } else {
+        setSportsmanshipScores([]);
+      }
+    } catch (err) {
+      console.error('Gagal memuat data penilaian sportivitas / kode voting:', err);
+    }
+  }, [authReady, user, isAdmin]);
+
   // Initial load of public data
   useEffect(() => {
     refreshAll().catch((err) => {
@@ -341,6 +435,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshAdminLists();
     }
   }, [authReady, isAdmin, refreshAdminLists]);
+
+  // Load V5 data once auth readiness settles
+  useEffect(() => {
+    if (authReady) {
+      refreshV5Data();
+    }
+  }, [authReady, user, isAdmin, refreshV5Data]);
 
   // REAL-TIME onSnapshot listeners strictly for live-sync data
   useEffect(() => {
@@ -606,10 +707,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         gallery,
         activityLogs,
         usersList,
+        sportsmanshipEvaluators,
+        sportsmanshipScores,
+        sportsmanshipResults,
+        votingConfig,
+        voteTallies,
+        voteAccessCodes,
+        isSportsmanshipEvaluatorUser,
         schoolLogoSrc,
         hutLogoSrc,
         refreshAll,
         refreshAdminLists,
+        refreshV5Data,
         logActivity,
         pushNotification,
         seedInitialData,

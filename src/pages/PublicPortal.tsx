@@ -32,6 +32,8 @@ import GalleryPage from './GalleryPage';
 import QrCodePage from './QrCodePage';
 import GlobalSearchPage from './GlobalSearchPage';
 import GuideAndAuditPage from './GuideAndAuditPage';
+import GeneralChampionshipPage from './GeneralChampionshipPage';
+import SpecialAwardsPage from './SpecialAwardsPage';
 
 interface PublicPortalProps {
   onOpenAdmin: () => void;
@@ -50,6 +52,8 @@ const PUBLIC_NAV: Array<{ id: PublicPage; label: string }> = [
   { id: 'hasil-penilaian-publik', label: 'Hasil Penilaian' },
   { id: 'peringkat-publik', label: 'Peringkat Peserta' },
   { id: 'rekap-juara-publik', label: 'Rekap Juara & Klasemen' },
+  { id: 'klasemen-umum-publik', label: 'Klasemen Juara Umum' },
+  { id: 'voting-publik', label: 'Voting & Penghargaan' },
   { id: 'galeri-publik', label: 'Galeri' },
   { id: 'qr-publik', label: 'QR Code' },
   { id: 'pencarian-publik', label: 'Pencarian' },
@@ -1003,6 +1007,12 @@ export default function PublicPortal({ onOpenAdmin, onOpenTv }: PublicPortalProp
             <ClassStandingsPage />
           </div>
         );
+
+      case 'klasemen-umum-publik':
+        return <GeneralChampionshipPage publicMode />;
+
+      case 'voting-publik':
+        return <SpecialAwardsPage publicOnly />;
 
       case 'galeri-publik':
         return <GalleryPage readOnly />;

@@ -11,6 +11,7 @@ import {
   DatabaseBackup,
   FileBadge,
   FileSpreadsheet,
+  FileText,
   Flag,
   FlaskConical,
   Globe,
@@ -72,6 +73,15 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: 'Kejuaraan Umum V5',
+    items: [
+      { id: 'klasemen-umum', label: 'Klasemen Juara Umum', icon: Trophy },
+      { id: 'penghargaan-khusus', label: 'Penghargaan & Voting', icon: Sparkles },
+      { id: 'pengumuman-umum', label: 'Pengumuman Juara Umum', icon: Award },
+      { id: 'laporan-akhir', label: 'Laporan Akhir HUT ke-40', icon: FileText },
+    ],
+  },
+  {
     label: 'Publikasi & Media V3',
     items: [
       { id: 'rekap-juara', label: 'Rekap Juara & Klasemen', icon: Award },
@@ -117,6 +127,10 @@ const PAGE_TITLES: Record<string, string> = {
   'bagan-pertandingan': 'Bagan Pertandingan Futsal Putri',
   'futsal-putri': 'Turnamen Futsal Putri',
   'rekap-juara': 'Rekap Juara & Klasemen Antarkelas',
+  'klasemen-umum': 'Klasemen Juara Umum HUT ke-40',
+  'penghargaan-khusus': 'Penghargaan, Voting & Sportivitas',
+  'pengumuman-umum': 'Pengumuman Juara Umum HUT ke-40',
+  'laporan-akhir': 'Laporan Akhir HUT ke-40',
   'pengumuman-juara': 'Pengumuman Pemenang Otomatis',
   sertifikat: 'Sertifikat & Piagam Digital',
   galeri: 'Galeri Dokumentasi HUT ke-40',

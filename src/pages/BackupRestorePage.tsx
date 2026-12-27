@@ -47,6 +47,11 @@ const RESTORABLE_COLLECTIONS = [
   'winners',
   'announcements',
   'gallery',
+  'sportsmanshipEvaluators',
+  'sportsmanshipScores',
+  'sportsmanshipResults',
+  'votingConfig',
+  'voteTallies',
 ] as const;
 
 type RestorableCollectionKey = (typeof RESTORABLE_COLLECTIONS)[number];
@@ -65,6 +70,11 @@ const COLLECTION_LABELS: Record<RestorableCollectionKey, string> = {
   winners: 'Daftar Pemenang',
   announcements: 'Pengumuman',
   gallery: 'Galeri Dokumentasi',
+  sportsmanshipEvaluators: 'Penilai Sportivitas',
+  sportsmanshipScores: 'Nilai Sportivitas',
+  sportsmanshipResults: 'Hasil Sportivitas Resmi',
+  votingConfig: 'Konfigurasi Voting',
+  voteTallies: 'Perolehan Voting Favorit',
 };
 
 interface ParsedBackup {
@@ -92,9 +102,15 @@ export default function BackupRestorePage() {
     winners,
     announcements,
     gallery,
+    sportsmanshipEvaluators,
+    sportsmanshipScores,
+    sportsmanshipResults,
+    votingConfig,
+    voteTallies,
     usersList,
     logActivity,
     refreshAll,
+    refreshV5Data,
     showToast,
   } = useApp();
 
@@ -112,7 +128,7 @@ export default function BackupRestorePage() {
 
       const payload = {
         meta: {
-          version: 'V3',
+          version: 'V5',
           exportedAt,
           exportedBy: actor,
           schoolName: settings.schoolName || 'SMA Negeri 1 Tejakula',
@@ -132,6 +148,11 @@ export default function BackupRestorePage() {
           winners,
           announcements,
           gallery,
+          sportsmanshipEvaluators,
+          sportsmanshipScores,
+          sportsmanshipResults,
+          votingConfig: votingConfig ? [votingConfig] : [],
+          voteTallies,
         },
       };
 
@@ -361,6 +382,7 @@ export default function BackupRestorePage() {
         `Memulihkan (merge aman) ${ops.length} dokumen dari file backup JSON.`
       );
       await refreshAll();
+      await refreshV5Data();
       setConfirmOpen(false);
       setPendingBackup(null);
       showToast(`Pemulihan selesai: ${ops.length} dokumen digabung secara aman.`);

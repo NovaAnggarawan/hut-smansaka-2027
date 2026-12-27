@@ -17,6 +17,12 @@ import {
   type ScoreRecord,
   type WinnerRecord,
 } from '../types';
+import type {
+  GalleryItem,
+  SportsmanshipResult,
+  VoteTally,
+} from '../types';
+import type { GeneralStandingRow, SpecialAwardSummary } from './championship';
 import type { ClassStandingRow, ParticipantRecapRow } from './scoring';
 import { getMatchStatusLabel } from './bracketGenerator';
 
@@ -619,8 +625,21 @@ export async function exportBracketPDF(
   doc.save('Bagan-Futsal-Putri-HUT40-SMANTEK-2027.pdf');
 }
 
-// 12. Sertifikat / Piagam Digital Resmi (6 Template + Tanda Tangan + Cap Sekolah)
-export type CertificateTemplateType = 'Juara 1' | 'Juara 2' | 'Juara 3' | 'Peserta' | 'Juri' | 'Panitia';
+// 12. Sertifikat / Piagam Digital Resmi (13 Template + Tanda Tangan + Cap Sekolah)
+export type CertificateTemplateType =
+  | 'Juara 1'
+  | 'Juara 2'
+  | 'Juara 3'
+  | 'Peserta'
+  | 'Juri'
+  | 'Panitia'
+  | 'Juara Umum 1'
+  | 'Juara Umum 2'
+  | 'Juara Umum 3'
+  | 'Kelas Terbaik Bidang Seni'
+  | 'Kelas Terbaik Bidang Olahraga'
+  | 'Kelas Paling Sportif'
+  | 'Kelas Terfavorit';
 
 export interface CertificatePayload {
   winnerName: string;
@@ -652,12 +671,20 @@ async function renderCertificatePage(
 
   // Background + institutional triple border tailored slightly by template
   const accentColor: [number, number, number] =
-    template === 'Juara 1'
+    template === 'Juara 1' || template === 'Juara Umum 1'
       ? [184, 134, 11]
-      : template === 'Juara 2'
+      : template === 'Juara 2' || template === 'Juara Umum 2'
       ? [100, 116, 139]
-      : template === 'Juara 3'
+      : template === 'Juara 3' || template === 'Juara Umum 3'
       ? [146, 64, 14]
+      : template === 'Kelas Terbaik Bidang Seni'
+      ? [123, 17, 36]
+      : template === 'Kelas Terbaik Bidang Olahraga'
+      ? [15, 33, 66]
+      : template === 'Kelas Paling Sportif'
+      ? [21, 128, 61]
+      : template === 'Kelas Terfavorit'
+      ? [180, 83, 9]
       : template === 'Juri'
       ? [15, 33, 66]
       : template === 'Panitia'
@@ -693,7 +720,11 @@ async function renderCertificatePage(
   doc.text(`Nomor: ${payload.certificateNo || `40/PAN-HUT/SMANTEK/VIII/${eventYear}`}`, w / 2, 44, { align: 'center' });
 
   const heading =
-    template === 'Juara 1' || template === 'Juara 2' || template === 'Juara 3'
+    template === 'Juara 1' ||
+    template === 'Juara 2' ||
+    template === 'Juara 3' ||
+    template.startsWith('Juara Umum') ||
+    template.startsWith('Kelas ')
       ? 'PIAGAM PENGHARGAAN'
       : 'SERTIFIKAT PENGHARGAAN';
 
@@ -888,4 +919,463 @@ export async function exportQrPostersPDF(
 
   doc.save(filename);
 }
+
+// 14. Klasemen Juara Umum HUT ke-40 (PDF & Excel)
+export async function exportGeneralStandingsPDF(
+  settings: AppSettings,
+  rows: GeneralStandingRow[],
+  filterLabel = 'Semua Cabang Lomba (Resmi)'
+) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const j1 = settings.pointsJuara1 ?? 5;
+  const j2 = settings.pointsJuara2 ?? 3;
+  const j3 = settings.pointsJuara3 ?? 1;
+  const jp = settings.pointsParticipant ?? 0;
+  const startY = await addOfficialHeader(
+    doc,
+    settings,
+    'KLASEMEN JUARA UMUM HUT KE-40',
+    `${filterLabel} · Bobot: J1=${j1}, J2=${j2}, J3=${j3}, Peserta=${jp} · ${settings.standingsLocked ? 'TERKUNCI FINAL' : 'Sementara/Berjalan'}`
+  );
+  autoTable(doc, {
+    startY,
+    head: [['Peringkat', 'Kelas', 'Juara 1', 'Juara 2', 'Juara 3', 'Total Poin', 'Rincian Prestasi']],
+    body: rows.map((r) => [
+      r.isTie ? `${r.rank} (Seri)` : String(r.rank),
+      r.classRoom.name,
+      String(r.juara1),
+      String(r.juara2),
+      String(r.juara3),
+      String(r.totalPoints),
+      r.achievements.length > 0
+        ? r.achievements.map((a) => `${a.label} ${a.competitionName}`).join('; ')
+        : '-',
+    ]),
+    styles: { fontSize: 7.5, cellPadding: 2.2 },
+    headStyles: { fillColor: [123, 17, 36], textColor: 255, halign: 'center' },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 18 },
+      1: { fontStyle: 'bold', cellWidth: 18 },
+      2: { halign: 'center', cellWidth: 14 },
+      3: { halign: 'center', cellWidth: 14 },
+      4: { halign: 'center', cellWidth: 14 },
+      5: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
+    },
+  });
+  addSignatureBlock(doc, settings, 'Sekretaris Panitia');
+  doc.save(`Klasemen-Juara-Umum-HUT40-${settings.eventYear || '2027'}.pdf`);
+}
+
+export function exportGeneralStandingsExcel(
+  settings: AppSettings,
+  rows: GeneralStandingRow[]
+) {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      rows.map((r) => ({
+        Peringkat: r.isTie ? `${r.rank} (Seri)` : r.rank,
+        Kelas: r.classRoom.name,
+        Tingkat: r.classRoom.grade,
+        'Wali Kelas': r.classRoom.homeroomTeacher,
+        'Juara 1': r.juara1,
+        'Juara 2': r.juara2,
+        'Juara 3': r.juara3,
+        'Total Medali': r.totalMedals,
+        'Poin Seni': r.artsPoints,
+        'Poin Olahraga': r.sportsPoints,
+        'Total Poin': r.totalPoints,
+        'Perubahan Posisi':
+          r.rankDelta === null ? '-' : r.rankDelta > 0 ? `+${r.rankDelta}` : String(r.rankDelta),
+        Prestasi: r.achievements.map((a) => `${a.label} ${a.competitionName} (+${a.points})`).join(' | '),
+      }))
+    ),
+    'Klasemen Juara Umum'
+  );
+
+  const historyRows: Array<Record<string, string | number>> = [];
+  for (const r of rows) {
+    for (const a of r.achievements) {
+      historyRows.push({
+        Kelas: r.classRoom.name,
+        'Cabang Lomba': a.competitionName,
+        Prestasi: a.label,
+        Poin: a.points,
+        Skor: a.scoreLabel || '-',
+      });
+    }
+  }
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(historyRows.length > 0 ? historyRows : [{ Keterangan: 'Belum ada prestasi resmi disahkan' }]),
+    'Riwayat Prestasi'
+  );
+
+  XLSX.writeFile(wb, `Klasemen-Juara-Umum-HUT40-${settings.eventYear || '2027'}.xlsx`);
+}
+
+// 15. Laporan Akhir Kegiatan HUT ke-40 (PDF & Excel — 10 Bagian Lengkap)
+export interface FinalReportPayload {
+  settings: AppSettings;
+  competitions: Competition[];
+  classes: ClassRoom[];
+  participants: Participant[];
+  teams: FutsalTeam[];
+  players: FutsalPlayer[];
+  scores: ScoreRecord[];
+  matches: MatchResult[];
+  winners: WinnerRecord[];
+  standings: GeneralStandingRow[];
+  awards: SpecialAwardSummary[];
+  sportsmanshipResults: SportsmanshipResult[];
+  voteTallies: VoteTally[];
+  gallery: GalleryItem[];
+}
+
+export async function exportFinalReportPDF(payload: FinalReportPayload) {
+  const { settings, competitions, classes, participants, teams, matches, winners, standings, awards, sportsmanshipResults, voteTallies, gallery } = payload;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const startY = await addOfficialHeader(
+    doc,
+    settings,
+    'LAPORAN AKHIR KEGIATAN HUT KE-40',
+    `${settings.eventTitle || 'HUT SMA Negeri 1 Tejakula ke-40 Tahun 2027'} · ${settings.eventDate || ''}`
+  );
+
+  // 1. Identitas Kegiatan
+  autoTable(doc, {
+    startY,
+    head: [['1. IDENTITAS KEGIATAN', 'KETERANGAN']],
+    body: [
+      ['Nama Sekolah', settings.schoolName || 'SMA Negeri 1 Tejakula'],
+      ['Judul Kegiatan', settings.eventTitle || 'HUT SMA Negeri 1 Tejakula ke-40 Tahun 2027'],
+      ['Tema', settings.theme || '-'],
+      ['Tanggal Pelaksanaan', settings.eventDate || '-'],
+      ['Tempat', settings.venue || '-'],
+      ['Kepala Sekolah', settings.principalName || '-'],
+      ['Ketua Panitia', `${settings.chairmanName || '-'} (${settings.chairmanNip || '-'})`],
+      ['Jumlah Cabang / Kelas / Peserta', `${competitions.length} Cabang · ${classes.length} Kelas · ${participants.length + teams.length} Regu/Tim`],
+      ['Total Dokumentasi Galeri', `${gallery.length} foto/video`],
+    ],
+    styles: { fontSize: 8.5, cellPadding: 2.2 },
+    headStyles: { fillColor: [15, 33, 66], textColor: 255 },
+  });
+
+  // 2. Daftar Cabang Lomba
+  const y2 = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 120) + 8;
+  autoTable(doc, {
+    startY: y2,
+    head: [['No', '2. Cabang Lomba', 'Jadwal', 'Lokasi', 'Status']],
+    body: competitions.map((c, i) => [
+      String(i + 1),
+      c.name,
+      `${c.scheduleDate || '-'} ${c.scheduleTime || ''}`.trim(),
+      c.venue || '-',
+      c.status === 'selesai' ? 'Selesai' : c.status === 'berlangsung' ? 'Berlangsung' : 'Belum Dimulai',
+    ]),
+    styles: { fontSize: 8, cellPadding: 2.2 },
+    headStyles: { fillColor: [123, 17, 36], textColor: 255 },
+  });
+
+  // 3. Rekap Juara Setiap Cabang
+  doc.addPage();
+  let cy = 18;
+  autoTable(doc, {
+    startY: cy,
+    head: [['No', '3. Rekap Juara Cabang Lomba', 'Juara 1', 'Juara 2', 'Juara 3', 'Status']],
+    body: winners.map((w, i) => [
+      String(i + 1),
+      w.competitionName,
+      w.juara1 || '-',
+      w.juara2 || '-',
+      w.juara3 || '-',
+      w.isOfficial ? 'Disahkan' : 'Draft',
+    ]),
+    styles: { fontSize: 8.5, cellPadding: 2.5 },
+    headStyles: { fillColor: [15, 33, 66], textColor: 255 },
+  });
+
+  // 4. Klasemen Juara Umum (23 Kelas)
+  cy = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 60) + 8;
+  autoTable(doc, {
+    startY: cy,
+    head: [['Rank', '4. Kelas', 'J1', 'J2', 'J3', 'Poin Seni', 'Poin Olahraga', 'Total Poin']],
+    body: standings.map((r) => [
+      r.isTie ? `${r.rank} (Seri)` : String(r.rank),
+      r.classRoom.name,
+      String(r.juara1),
+      String(r.juara2),
+      String(r.juara3),
+      String(r.artsPoints),
+      String(r.sportsPoints),
+      String(r.totalPoints),
+    ]),
+    styles: { fontSize: 8, cellPadding: 2 },
+    headStyles: { fillColor: [184, 134, 11], textColor: 255, halign: 'center' },
+  });
+
+  // 5. Penerima 7 Penghargaan Khusus
+  doc.addPage();
+  cy = 18;
+  autoTable(doc, {
+    startY: cy,
+    head: [['No', '5. Kategori Penghargaan Khusus', 'Penerima', 'Keterangan', 'Status']],
+    body: awards.map((a, i) => [
+      String(i + 1),
+      a.title,
+      a.enabled ? a.winnerName : '(Dinonaktifkan)',
+      a.metricLabel,
+      a.isOfficial ? 'Sah' : 'Menunggu',
+    ]),
+    styles: { fontSize: 8.5, cellPadding: 2.5 },
+    headStyles: { fillColor: [123, 17, 36], textColor: 255 },
+  });
+
+  // 6. Hasil Pertandingan Futsal Putri
+  cy = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 80) + 8;
+  const finishedMatches = matches.filter((m) => m.status === 'selesai').sort((a, b) => a.matchNumber - b.matchNumber);
+  autoTable(doc, {
+    startY: cy,
+    head: [['Match', '6. Babak Futsal', 'Tim A', 'Skor', 'Tim B', 'Pemenang']],
+    body: finishedMatches.length > 0
+      ? finishedMatches.map((m) => [
+          `#${m.matchNumber}`,
+          m.roundLabel,
+          m.teamAName || 'TBD',
+          `${m.scoreA} - ${m.scoreB}`,
+          m.teamBName || 'TBD',
+          m.winnerName || '-',
+        ])
+      : [['-', 'Belum ada laga futsal selesai', '-', '-', '-', '-']],
+    styles: { fontSize: 7.5, cellPadding: 2 },
+    headStyles: { fillColor: [15, 33, 66], textColor: 255 },
+  });
+
+  // 7. Rekap Sportivitas & Voting Ringkas
+  doc.addPage();
+  cy = 18;
+  autoTable(doc, {
+    startY: cy,
+    head: [['Rank', '7. Penilaian Sportivitas Resmi', 'Skor Akhir', 'Jumlah Penilai']],
+    body: sportsmanshipResults.length > 0
+      ? sportsmanshipResults.slice(0, 10).map((s, i) => [
+          String(i + 1),
+          s.className,
+          s.finalScore.toFixed(2),
+          String(s.evaluatorCount),
+        ])
+      : [['-', 'Belum ada hasil sportivitas disahkan', '-', '-']],
+    styles: { fontSize: 8.5, cellPadding: 2.2 },
+    headStyles: { fillColor: [21, 128, 61], textColor: 255 },
+  });
+
+  cy = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 70) + 8;
+  const topVotes = [...voteTallies].sort((a, b) => b.count - a.count).slice(0, 10);
+  autoTable(doc, {
+    startY: cy,
+    head: [['Rank', '8. Voting Kelas Terfavorit (Terpisah dari Poin Umum)', 'Jumlah Suara']],
+    body: topVotes.length > 0
+      ? topVotes.map((v, i) => [String(i + 1), v.className, String(v.count)])
+      : [['-', 'Belum ada suara tercatat', '0']],
+    styles: { fontSize: 8.5, cellPadding: 2.2 },
+    headStyles: { fillColor: [180, 83, 9], textColor: 255 },
+  });
+
+  // 9. Daftar 23 Kelas
+  cy = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 140) + 8;
+  autoTable(doc, {
+    startY: cy,
+    head: [['No', '9. Kelas', 'Tingkat', 'Wali Kelas', 'Ketua Kelas', 'Status']],
+    body: classes.map((c, i) => [
+      String(i + 1),
+      c.name,
+      c.grade,
+      c.homeroomTeacher,
+      c.classLeader,
+      c.participationStatus === 'aktif' ? 'Aktif' : 'Non-aktif',
+    ]),
+    styles: { fontSize: 7.5, cellPadding: 2 },
+    headStyles: { fillColor: [15, 33, 66], textColor: 255 },
+  });
+
+  addSignatureBlock(doc, settings, `Kepala ${settings.schoolName || 'SMAN 1 Tejakula'}`);
+  doc.save(`Laporan-Akhir-HUT40-SMANTEK-${settings.eventYear || '2027'}.pdf`);
+}
+
+export function exportFinalReportExcel(payload: FinalReportPayload) {
+  const { settings, competitions, classes, participants, teams, players, scores, matches, winners, standings, awards, sportsmanshipResults, voteTallies, gallery } = payload;
+  const wb = XLSX.utils.book_new();
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet([
+      { Bidang: 'Nama Sekolah', Keterangan: settings.schoolName || 'SMA Negeri 1 Tejakula' },
+      { Bidang: 'Judul Kegiatan', Keterangan: settings.eventTitle || '' },
+      { Bidang: 'Tema', Keterangan: settings.theme || '' },
+      { Bidang: 'Tanggal', Keterangan: settings.eventDate || '' },
+      { Bidang: 'Tempat', Keterangan: settings.venue || '' },
+      { Bidang: 'Kepala Sekolah', Keterangan: settings.principalName || '' },
+      { Bidang: 'Ketua Panitia', Keterangan: settings.chairmanName || '' },
+      { Bidang: 'Jumlah Cabang Lomba', Keterangan: competitions.length },
+      { Bidang: 'Jumlah Kelas', Keterangan: classes.length },
+      { Bidang: 'Jumlah Peserta/Regu', Keterangan: participants.length + teams.length },
+      { Bidang: 'Jumlah Dokumentasi', Keterangan: gallery.length },
+    ]),
+    '1. Identitas'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      competitions.map((c, i) => ({
+        No: i + 1,
+        Cabang: c.name,
+        Jadwal: `${c.scheduleDate || ''} ${c.scheduleTime || ''}`.trim(),
+        Tempat: c.venue || '',
+        Status: c.status,
+      }))
+    ),
+    '2. Cabang Lomba'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      classes.map((c, i) => ({
+        No: i + 1,
+        Kelas: c.name,
+        Tingkat: c.grade,
+        'Wali Kelas': c.homeroomTeacher,
+        'Ketua Kelas': c.classLeader,
+        Status: c.participationStatus,
+      }))
+    ),
+    '3. Daftar 23 Kelas'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      [
+        ...participants.map((p) => ({ Cabang: p.competitionId, Kelas: p.className, Nama: p.name, Undian: p.drawNumber })),
+        ...teams.map((t) => ({ Cabang: 'futsal-putri', Kelas: t.className, Nama: t.name, Undian: t.drawNumber })),
+      ]
+    ),
+    '4. Peserta'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      scores.map((s) => ({
+        Cabang: s.competitionId,
+        PesertaID: s.participantId,
+        Juri: s.judgeName,
+        'Nilai Bobot': s.weightedTotal,
+        Terkunci: s.isLocked ? 'Ya' : 'Tidak',
+      }))
+    ),
+    '5. Rekap Nilai'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      matches
+        .slice()
+        .sort((a, b) => a.matchNumber - b.matchNumber)
+        .map((m) => ({
+          No: m.matchNumber,
+          Babak: m.roundLabel,
+          'Tim A': m.teamAName || 'TBD',
+          'Skor A': m.scoreA,
+          'Skor B': m.scoreB,
+          'Tim B': m.teamBName || 'TBD',
+          Pemenang: m.winnerName || '',
+          Status: getMatchStatusLabel(m.status),
+        }))
+    ),
+    '6. Futsal'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      winners.map((w, i) => ({
+        No: i + 1,
+        Cabang: w.competitionName,
+        'Juara 1': w.juara1,
+        'Juara 2': w.juara2,
+        'Juara 3': w.juara3,
+        Status: w.isOfficial ? 'Disahkan' : 'Draft',
+      }))
+    ),
+    '7. Rekap Juara'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      standings.map((r) => ({
+        Peringkat: r.isTie ? `${r.rank} (Seri)` : r.rank,
+        Kelas: r.classRoom.name,
+        'Juara 1': r.juara1,
+        'Juara 2': r.juara2,
+        'Juara 3': r.juara3,
+        'Poin Seni': r.artsPoints,
+        'Poin Olahraga': r.sportsPoints,
+        'Total Poin': r.totalPoints,
+      }))
+    ),
+    '8. Klasemen Umum'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      gallery.map((g, i) => ({
+        No: i + 1,
+        Judul: g.title,
+        Tipe: g.mediaType,
+        Kategori: g.category,
+        Kelas: g.className || '',
+        Tanggal: g.eventDate,
+      }))
+    ),
+    '9. Dokumentasi'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet([
+      ...awards.map((a) => ({
+        Jenis: 'Penghargaan Khusus',
+        Kategori: a.title,
+        Penerima: a.enabled ? a.winnerName : '(Nonaktif)',
+        Keterangan: a.metricLabel,
+        Status: a.isOfficial ? 'Sah' : 'Menunggu',
+      })),
+      ...sportsmanshipResults.map((s) => ({
+        Jenis: 'Sportivitas',
+        Kategori: s.className,
+        Penerima: s.className,
+        Keterangan: `Skor ${s.finalScore.toFixed(2)} (${s.evaluatorCount} penilai)`,
+        Status: s.isOfficial ? 'Sah' : 'Draft',
+      })),
+      ...voteTallies.map((v) => ({
+        Jenis: 'Voting Favorit',
+        Kategori: v.className,
+        Penerima: v.className,
+        Keterangan: `${v.count} suara`,
+        Status: 'Terpisah dari Poin Umum',
+      })),
+    ]),
+    '10. Penghargaan'
+  );
+
+  XLSX.writeFile(wb, `Laporan-Akhir-HUT40-SMANTEK-${settings.eventYear || '2027'}.xlsx`);
+  void players; // keep signature consistent
+}
+
 
