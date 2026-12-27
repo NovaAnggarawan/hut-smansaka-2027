@@ -335,6 +335,8 @@ export interface AppSettings {
   schoolStampDataUrl?: string;
   lastBackupAt?: string;
   lastBackupBy?: string;
+  lastBackupStatus?: string;
+  lastRestoreAt?: string;
   pointsJuara1?: number;
   pointsJuara2?: number;
   pointsJuara3?: number;
@@ -384,9 +386,11 @@ export type AdminPage =
   | 'cetak-laporan'
   | 'manajemen-pengguna'
   | 'pengaturan'
-  | 'log-aktivitas';
+  | 'log-aktivitas'
+  | 'demo'
+  | 'panduan';
 
-// Public Portal Menu Pages (V2 + V3)
+// Public Portal Menu Pages (V2 + V3 + V4)
 export type PublicPage =
   | 'beranda'
   | 'profil'
@@ -402,7 +406,8 @@ export type PublicPage =
   | 'galeri-publik'
   | 'qr-publik'
   | 'pencarian-publik'
-  | 'pengumuman-publik';
+  | 'pengumuman-publik'
+  | 'panduan-publik';
 
 // Backward-compatible alias used in older modules
 export type ActivePage = AdminPage | 'futsal-putri' | 'juri' | 'rekapitulasi' | 'laporan';

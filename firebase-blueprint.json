@@ -384,6 +384,8 @@
         "schoolStampDataUrl": { "type": "string", "maxLength": 150000 },
         "lastBackupAt": { "type": "string", "maxLength": 60 },
         "lastBackupBy": { "type": "string", "maxLength": 120 },
+        "lastBackupStatus": { "type": "string", "maxLength": 40 },
+        "lastRestoreAt": { "type": "string", "maxLength": 60 },
         "pointsJuara1": { "type": "number" },
         "pointsJuara2": { "type": "number" },
         "pointsJuara3": { "type": "number" },

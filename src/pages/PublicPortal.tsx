@@ -31,6 +31,7 @@ import ClassStandingsPage from './ClassStandingsPage';
 import GalleryPage from './GalleryPage';
 import QrCodePage from './QrCodePage';
 import GlobalSearchPage from './GlobalSearchPage';
+import GuideAndAuditPage from './GuideAndAuditPage';
 
 interface PublicPortalProps {
   onOpenAdmin: () => void;
@@ -53,6 +54,7 @@ const PUBLIC_NAV: Array<{ id: PublicPage; label: string }> = [
   { id: 'qr-publik', label: 'QR Code' },
   { id: 'pencarian-publik', label: 'Pencarian' },
   { id: 'pengumuman-publik', label: 'Pengumuman' },
+  { id: 'panduan-publik', label: 'Panduan' },
 ];
 
 const ROUND_ORDER = [
@@ -1010,6 +1012,9 @@ export default function PublicPortal({ onOpenAdmin, onOpenTv }: PublicPortalProp
 
       case 'pencarian-publik':
         return <GlobalSearchPage publicMode />;
+
+      case 'panduan-publik':
+        return <GuideAndAuditPage publicOnly />;
 
       case 'pengumuman-publik':
         return (

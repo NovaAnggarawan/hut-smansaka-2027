@@ -433,3 +433,100 @@ export function getPeriodLabel(period: MatchResult['period']): string {
       return period;
   }
 }
+
+export function getElapsedMatchMinute(match: MatchResult, remainingSeconds: number): number {
+  const half = Math.max(1, match.halfDurationMinutes || 15);
+  const extra = Math.max(1, match.extraTimeMinutes || 5);
+  let periodDurationSec = half * 60;
+  let baseSec = 0;
+
+  if (match.period === '2') {
+    baseSec = half * 60;
+  } else if (match.period === 'ET1') {
+    periodDurationSec = extra * 60;
+    baseSec = half * 2 * 60;
+  } else if (match.period === 'ET2') {
+    periodDurationSec = extra * 60;
+    baseSec = (half * 2 + extra) * 60;
+  } else if (match.period === 'PEN') {
+    return half * 2 + extra * 2;
+  }
+
+  const elapsedInPeriod = Math.max(0, periodDurationSec - remainingSeconds);
+  return Math.max(1, Math.ceil((baseSec + elapsedInPeriod) / 60));
+}
+
+export interface BracketIntegrityReport {
+  valid: boolean;
+  teamCount: number;
+  matchCount: number;
+  expectedMatchCount: number;
+  duplicateClasses: string[];
+  duplicateTeamSlots: string[];
+  issues: string[];
+}
+
+export function validateBracketIntegrity(
+  teams: FutsalTeam[],
+  matches: MatchResult[]
+): BracketIntegrityReport {
+  const issues: string[] = [];
+  const classCount: Record<string, number> = {};
+  for (const t of teams) {
+    const key = (t.className || '').trim().toUpperCase();
+    if (!key) continue;
+    classCount[key] = (classCount[key] || 0) + 1;
+  }
+  const duplicateClasses = Object.entries(classCount)
+    .filter(([, count]) => count > 1)
+    .map(([cls]) => cls);
+  if (duplicateClasses.length > 0) {
+    issues.push(`Kelas memiliki lebih dari 1 tim futsal: ${duplicateClasses.join(', ')}.`);
+  }
+
+  const duplicateTeamSlots: string[] = [];
+  const seenInMatchRound: Record<string, Set<string>> = {};
+  for (const m of matches) {
+    if (m.teamAId && m.teamBId && m.teamAId === m.teamBId) {
+      const label = `Laga #${m.matchNumber} (${m.id}): ${m.teamAName || m.teamAId} melawan diri sendiri`;
+      duplicateTeamSlots.push(label);
+      issues.push(label);
+    }
+    if (!seenInMatchRound[m.round]) seenInMatchRound[m.round] = new Set();
+    if (m.teamAId) {
+      if (seenInMatchRound[m.round].has(m.teamAId)) {
+        const label = `Tim ganda di babak ${m.roundLabel}: ${m.teamAName || m.teamAId}`;
+        duplicateTeamSlots.push(label);
+        issues.push(label);
+      } else {
+        seenInMatchRound[m.round].add(m.teamAId);
+      }
+    }
+    if (m.teamBId) {
+      if (seenInMatchRound[m.round].has(m.teamBId)) {
+        const label = `Tim ganda di babak ${m.roundLabel}: ${m.teamBName || m.teamBId}`;
+        duplicateTeamSlots.push(label);
+        issues.push(label);
+      } else {
+        seenInMatchRound[m.round].add(m.teamBId);
+      }
+    }
+  }
+
+  // Single-elimination with 3rd place match for N>=4 always has exactly N matches (N-1 + 1).
+  const expectedMatchCount = teams.length < 2 ? 0 : teams.length >= 4 ? teams.length : teams.length - 1;
+  if (matches.length !== expectedMatchCount) {
+    issues.push(`Jumlah laga (${matches.length}) tidak sesuai dengan ${teams.length} tim (seharusnya ${expectedMatchCount} laga).`);
+  }
+
+  return {
+    valid: issues.length === 0,
+    teamCount: teams.length,
+    matchCount: matches.length,
+    expectedMatchCount,
+    duplicateClasses,
+    duplicateTeamSlots,
+    issues,
+  };
+}
+

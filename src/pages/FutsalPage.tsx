@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  CheckCircle2,
   Download,
   Lock,
   Plus,
@@ -22,7 +24,11 @@ import {
 import { db, handleFirestoreError, makeUniqueId, OperationType } from '../firebase';
 import { useApp } from '../context/AppContext';
 import type { ActivePage, FutsalPlayer, FutsalRound, FutsalTeam, MatchResult } from '../types';
-import { generateKnockoutBracket, getMatchStatusLabel } from '../utils/bracketGenerator';
+import {
+  generateKnockoutBracket,
+  getMatchStatusLabel,
+  validateBracketIntegrity,
+} from '../utils/bracketGenerator';
 import { exportBracketPDF, exportFutsalResultsPDF, exportParticipantsPDF } from '../utils/exportUtils';
 import { ConfirmModal } from '../components/ConfirmModal';
 
@@ -213,6 +219,21 @@ export function FutsalPage({ onNavigate }: FutsalPageProps) {
   const handleAddTeam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin || !teamForm.name.trim()) return;
+    const normalizedClass = teamForm.className.trim().toUpperCase();
+    if (!normalizedClass) {
+      showToast('Asal kelas wajib diisi.', 'error');
+      return;
+    }
+    const existingClassTeam = teams.find(
+      (t) => (t.className || '').trim().toUpperCase() === normalizedClass
+    );
+    if (existingClassTeam) {
+      showToast(
+        `Kelas ${teamForm.className.trim()} sudah memiliki tim futsal (${existingClassTeam.name}). Setiap kelas maksimal 1 tim.`,
+        'error'
+      );
+      return;
+    }
     try {
       const id = makeUniqueId('team');
       await setDoc(doc(db, 'teams', id), {
@@ -293,9 +314,43 @@ export function FutsalPage({ onNavigate }: FutsalPageProps) {
 
   const byeCount = teams.filter((t) => t.isBye).length;
   const prelimCount = matches.filter((m) => m.round === 'pendahuluan').length;
+  const finishedMatchesCount = matches.filter((m) => m.status === 'selesai').length;
+  const bracketCheck = useMemo(() => validateBracketIntegrity(teams, matches), [teams, matches]);
 
   return (
     <div className="space-y-6">
+      {/* Live Bracket Integrity Status */}
+      {matches.length > 0 && (
+        <div
+          className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-xs ${
+            bracketCheck.valid
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-red-300 bg-red-50 text-red-900'
+          }`}
+        >
+          {bracketCheck.valid ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
+          )}
+          <div>
+            {bracketCheck.valid ? (
+              <span>
+                <strong>Validasi Bagan OK:</strong> {bracketCheck.teamCount} tim (1 tim per kelas), {bracketCheck.matchCount} pertandingan sesuai rumus sistem gugur, tidak ada tim ganda.
+              </span>
+            ) : (
+              <div>
+                <strong>Ditemukan Masalah Integritas Bagan:</strong>
+                <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                  {bracketCheck.issues.map((issue, idx) => (
+                    <li key={idx}>{issue}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {/* Header Summary */}
       <div className="bg-white border border-[#E4E0D9] rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -835,6 +890,11 @@ export function FutsalPage({ onNavigate }: FutsalPageProps) {
             <p className="text-sm text-[#4B5563]">
               Sistem akan menyusun ulang seluruh pertandingan untuk <strong>{teams.length} tim</strong> terdaftar (BYE & Babak Pendahuluan otomatis disesuaikan). Skor pertandingan sebelumnya akan direset.
             </p>
+            {finishedMatchesCount > 0 && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-900">
+                <strong>Peringatan:</strong> Terdapat <strong>{finishedMatchesCount} pertandingan selesai</strong> yang hasilnya akan hilang jika bagan dibuat ulang!
+              </div>
+            )}
             <label className="flex items-center gap-2 text-sm text-[#0F2142]">
               <input
                 type="checkbox"

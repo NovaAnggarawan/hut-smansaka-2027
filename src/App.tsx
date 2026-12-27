@@ -28,6 +28,8 @@ import QrCodePage from './pages/QrCodePage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import GlobalSearchPage from './pages/GlobalSearchPage';
 import BackupRestorePage from './pages/BackupRestorePage';
+import DemoSandboxPage from './pages/DemoSandboxPage';
+import GuideAndAuditPage from './pages/GuideAndAuditPage';
 import type { ActivePage, AppMode } from './types';
 
 function getInitialAppMode(): AppMode {
@@ -189,6 +191,10 @@ function AppShell() {
         return <SettingsPage />;
       case 'log-aktivitas':
         return <ActivityLogPage />;
+      case 'demo':
+        return <DemoSandboxPage />;
+      case 'panduan':
+        return <GuideAndAuditPage />;
       default:
         return <DashboardPage onNavigate={handleNavigate} />;
     }

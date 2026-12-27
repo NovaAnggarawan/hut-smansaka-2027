@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   CheckCircle2,
+  FlaskConical,
   Lock,
   Pencil,
   Plus,
@@ -25,6 +27,8 @@ import {
   buildParticipantRecap,
   calculateWeightedTotal,
   getCompStatusLabel,
+  validateCriteriaWeights,
+  validateScoreValue,
 } from '../utils/scoring';
 import {
   exportJudgeFormPDF,
@@ -105,12 +109,17 @@ export function RubricCompetitionPage({ competitionId }: RubricCompetitionPagePr
   });
   const [deleteTarget, setDeleteTarget] = useState<Participant | null>(null);
 
-  // Scoring state
+  // Scoring state — keep unentered criteria strictly as empty string '' (never auto-fill 80 or 0)
   const [selectedJudgeId, setSelectedJudgeId] = useState('');
   const [selectedParticipantId, setSelectedParticipantId] = useState('');
-  const [draftValues, setDraftValues] = useState<Record<string, number>>({});
+  const [draftValues, setDraftValues] = useState<Record<string, string>>({});
   const [draftNotes, setDraftNotes] = useState('');
   const [savingScore, setSavingScore] = useState(false);
+  const [showSimulator, setShowSimulator] = useState(false);
+  const [simValues, setSimValues] = useState<Record<string, string>>({});
+  const [simPenalty, setSimPenalty] = useState('0');
+
+  const weightCheck = useMemo(() => validateCriteriaWeights(compCriteria), [compCriteria]);
 
   const activeJudgeId = selectedJudgeId || compJudges[0]?.id || '';
   const activeJudge = compJudges.find((j) => j.id === activeJudgeId);
@@ -133,24 +142,63 @@ export function RubricCompetitionPage({ competitionId }: RubricCompetitionPagePr
     const found = scores.find(
       (s) => s.competitionId === competitionId && s.participantId === pId && s.judgeId === jId
     );
-    const nextVals: Record<string, number> = {};
+    const nextVals: Record<string, string> = {};
     for (const c of compCriteria) {
-      nextVals[c.id] = found?.criteriaScores?.[c.id] ?? 80;
+      const saved = found?.criteriaScores?.[c.id];
+      nextVals[c.id] = saved !== undefined && saved !== null ? String(saved) : '';
     }
     setDraftValues(nextVals);
     setDraftNotes(found?.notes || '');
   };
 
-  const currentValues = useMemo(() => {
-    const out: Record<string, number> = {};
+  const currentRawValues = useMemo(() => {
+    const out: Record<string, string> = {};
     for (const c of compCriteria) {
-      out[c.id] = draftValues[c.id] ?? existingScore?.criteriaScores?.[c.id] ?? 80;
+      if (Object.prototype.hasOwnProperty.call(draftValues, c.id)) {
+        out[c.id] = draftValues[c.id];
+      } else {
+        const saved = existingScore?.criteriaScores?.[c.id];
+        out[c.id] = saved !== undefined && saved !== null ? String(saved) : '';
+      }
     }
     return out;
   }, [compCriteria, draftValues, existingScore]);
 
-  const liveWeightedTotal = calculateWeightedTotal(compCriteria, currentValues);
-  const isScoreLocked = Boolean(existingScore?.isLocked);
+  const criteriaValidation = useMemo(() => {
+    const map: Record<string, ReturnType<typeof validateScoreValue>> = {};
+    const validNumbers: Record<string, number> = {};
+    let filledCount = 0;
+    let invalidCount = 0;
+    for (const c of compCriteria) {
+      const res = validateScoreValue(currentRawValues[c.id]);
+      map[c.id] = res;
+      if (res.valid && res.value !== undefined) {
+        validNumbers[c.id] = res.value;
+        filledCount += 1;
+      } else if (String(currentRawValues[c.id] ?? '').trim() !== '') {
+        invalidCount += 1;
+      }
+    }
+    const allValid = compCriteria.length > 0 && filledCount === compCriteria.length && invalidCount === 0;
+    return { map, validNumbers, filledCount, invalidCount, allValid };
+  }, [compCriteria, currentRawValues]);
+
+  const liveWeightedTotal = criteriaValidation.allValid
+    ? calculateWeightedTotal(compCriteria, criteriaValidation.validNumbers)
+    : null;
+  const isScoreLocked = Boolean(existingScore?.isLocked) || Boolean(comp?.isLocked);
+
+  const simTotal = useMemo(() => {
+    const nums: Record<string, number> = {};
+    for (const c of compCriteria) {
+      const res = validateScoreValue(simValues[c.id]);
+      if (!res.valid || res.value === undefined) return null;
+      nums[c.id] = res.value;
+    }
+    const base = calculateWeightedTotal(compCriteria, nums);
+    const pen = hasPenalty ? Math.max(0, Number(simPenalty) || 0) : 0;
+    return { base, pen, final: Math.max(0, Math.round((base - pen) * 100) / 100) };
+  }, [compCriteria, simValues, hasPenalty, simPenalty]);
 
   const openAddParticipant = () => {
     setEditingP(null);
@@ -258,17 +306,24 @@ export function RubricCompetitionPage({ competitionId }: RubricCompetitionPagePr
       return;
     }
     if (isScoreLocked && !isAdmin) {
-      showToast('Nilai sudah dikunci. Hanya Super Admin yang dapat mengubah.', 'error');
+      showToast('Nilai atau cabang lomba sudah dikunci. Hanya Super Admin yang dapat mengubah.', 'error');
+      return;
+    }
+    if (!weightCheck.valid) {
+      showToast(`Tidak dapat menyimpan: ${weightCheck.message}`, 'error');
+      return;
+    }
+    if (!criteriaValidation.allValid) {
+      const missingNames = compCriteria
+        .filter((c) => !criteriaValidation.map[c.id]?.valid)
+        .map((c) => c.name);
+      showToast(`Isi seluruh nilai dengan benar (0–100). Belum valid: ${missingNames.join(', ')}.`, 'error');
       return;
     }
     setSavingScore(true);
     try {
       const scoreId = `${competitionId}_${activeParticipant.id}_${activeJudge.id}`;
-      const cleanCriteriaScores: Record<string, number> = {};
-      for (const c of compCriteria) {
-        const val = Number(currentValues[c.id] ?? 0);
-        cleanCriteriaScores[c.id] = Math.min(100, Math.max(0, Number.isFinite(val) ? val : 0));
-      }
+      const cleanCriteriaScores: Record<string, number> = { ...criteriaValidation.validNumbers };
       const weightedTotal = calculateWeightedTotal(compCriteria, cleanCriteriaScores);
       const docRef = doc(db, 'scores', scoreId);
       const payload = {
@@ -632,9 +687,22 @@ export function RubricCompetitionPage({ competitionId }: RubricCompetitionPagePr
               </div>
             )}
 
+            {!weightCheck.valid && (
+              <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                <span>
+                  <strong>Bobot Penilaian Belum 100%:</strong> {weightCheck.message} Penyimpanan nilai dikunci hingga total bobot diperbaiki menjadi tepat 100%.
+                </span>
+              </div>
+            )}
+
             <div className="divide-y divide-[#ECE9E2]">
               {compCriteria.map((c, idx) => {
-                const val = currentValues[c.id] ?? 0;
+                const rawVal = currentRawValues[c.id] ?? '';
+                const v = criteriaValidation.map[c.id];
+                const isBlank = rawVal.trim() === '';
+                const hasError = !isBlank && !v?.valid;
+                const contrib = v?.valid && v.value !== undefined ? ((v.value * c.weight) / 100).toFixed(2) : '—';
                 return (
                   <div key={c.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex-1 min-w-0">
@@ -642,8 +710,14 @@ export function RubricCompetitionPage({ competitionId }: RubricCompetitionPagePr
                         {idx + 1}. {c.name}
                       </p>
                       <p className="text-xs text-[#6B7280]">
-                        Bobot {c.weight}% · Kontribusi: <span className="font-mono tabular-nums">{((val * c.weight) / 100).toFixed(2)}</span>
+                        Bobot {c.weight}% · Kontribusi: <span className="font-mono tabular-nums">{contrib}</span>
                       </p>
+                      {hasError && (
+                        <p className="text-[11px] font-medium text-red-600 mt-0.5">{v?.error}</p>
+                      )}
+                      {isBlank && (
+                        <p className="text-[11px] text-amber-700 mt-0.5">Belum diisi (tidak dihitung sebagai 0).</p>
+                      )}
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
                       <input
@@ -652,9 +726,9 @@ export function RubricCompetitionPage({ competitionId }: RubricCompetitionPagePr
                         max={100}
                         step={1}
                         disabled={!canScore || (isScoreLocked && !isAdmin)}
-                        value={val}
+                        value={v?.valid && v.value !== undefined ? v.value : 0}
                         onChange={(e) =>
-                          setDraftValues((prev) => ({ ...prev, [c.id]: Number(e.target.value) }))
+                          setDraftValues((prev) => ({ ...prev, [c.id]: e.target.value }))
                         }
                         className="w-28 accent-[#7B1124]"
                       />
@@ -663,15 +737,22 @@ export function RubricCompetitionPage({ competitionId }: RubricCompetitionPagePr
                         min={0}
                         max={100}
                         step="0.5"
+                        placeholder="0–100"
                         disabled={!canScore || (isScoreLocked && !isAdmin)}
-                        value={val}
+                        value={rawVal}
                         onChange={(e) =>
                           setDraftValues((prev) => ({
                             ...prev,
-                            [c.id]: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                            [c.id]: e.target.value,
                           }))
                         }
-                        className="w-20 px-2.5 py-1.5 text-sm font-mono font-semibold text-right border border-[#D4CFC5] rounded-lg tabular-nums"
+                        className={`w-20 px-2.5 py-1.5 text-sm font-mono font-semibold text-right border rounded-lg tabular-nums ${
+                          hasError
+                            ? 'border-red-500 bg-red-50 text-red-800'
+                            : isBlank
+                            ? 'border-amber-300 bg-amber-50/40'
+                            : 'border-[#D4CFC5]'
+                        }`}
                       />
                     </div>
                   </div>
@@ -695,22 +776,48 @@ export function RubricCompetitionPage({ competitionId }: RubricCompetitionPagePr
 
             <div className="pt-3 border-t border-[#ECE9E2] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <p className="text-xs text-[#6B7280]">Total Nilai Berbobot (Skala 0–100)</p>
+                <p className="text-xs text-[#6B7280]">
+                  Total Nilai Berbobot ({criteriaValidation.filledCount}/{compCriteria.length} kriteria terisi)
+                </p>
                 <p className="font-mono text-3xl font-bold text-[#7B1124] tabular-nums">
-                  {liveWeightedTotal.toFixed(2)}
+                  {liveWeightedTotal !== null ? liveWeightedTotal.toFixed(2) : '—'}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
+                  type="button"
+                  onClick={() => setShowSimulator((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-[#0F2142] bg-[#FBF4DE] border border-[#DEB342]/60 hover:bg-[#F5E7BA] rounded-lg cursor-pointer"
+                >
+                  <FlaskConical className="w-3.5 h-3.5 text-[#7B1124]" />
+                  {showSimulator ? 'Tutup Simulasi' : 'Simulasi Nilai'}
+                </button>
+                <button
                   onClick={() => handleSaveScore(false)}
-                  disabled={!canScore || savingScore || (isScoreLocked && !isAdmin) || !activeJudge || !activeParticipant}
+                  disabled={
+                    !canScore ||
+                    savingScore ||
+                    !weightCheck.valid ||
+                    !criteriaValidation.allValid ||
+                    (isScoreLocked && !isAdmin) ||
+                    !activeJudge ||
+                    !activeParticipant
+                  }
                   className="px-4 py-2.5 text-sm font-semibold text-white bg-[#0F2142] hover:bg-[#162E59] rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   {savingScore ? 'Menyimpan...' : 'Simpan Nilai'}
                 </button>
                 <button
                   onClick={() => handleSaveScore(true)}
-                  disabled={!canScore || savingScore || (isScoreLocked && !isAdmin) || !activeJudge || !activeParticipant}
+                  disabled={
+                    !canScore ||
+                    savingScore ||
+                    !weightCheck.valid ||
+                    !criteriaValidation.allValid ||
+                    (isScoreLocked && !isAdmin) ||
+                    !activeJudge ||
+                    !activeParticipant
+                  }
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-[#7B1124] hover:bg-[#630C1C] rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   <Lock className="w-4 h-4" />
@@ -718,6 +825,78 @@ export function RubricCompetitionPage({ competitionId }: RubricCompetitionPagePr
                 </button>
               </div>
             </div>
+
+            {showSimulator && (
+              <div className="mt-2 rounded-xl border border-[#DEB342]/60 bg-[#FEFBF2] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#7B1124]">
+                      Kalkulator Simulasi Nilai (Tidak Disimpan ke Database)
+                    </h4>
+                    <p className="text-[11px] text-[#6B7280]">
+                      Uji perhitungan bobot {comp?.shortName} dengan aman sebelum input resmi.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sample: Record<string, string> = {};
+                      compCriteria.forEach((c, i) => {
+                        sample[c.id] = String(Math.min(100, 82 + (i % 4) * 3));
+                      });
+                      setSimValues(sample);
+                    }}
+                    className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-[#DEB342] rounded text-[#0F2142] cursor-pointer"
+                  >
+                    Isi Contoh
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {compCriteria.map((c) => (
+                    <label key={c.id} className="flex items-center justify-between gap-2 bg-white border border-[#ECE9E2] rounded-lg px-3 py-2 text-xs">
+                      <span className="truncate text-[#0F2142]">{c.name} ({c.weight}%)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        placeholder="0–100"
+                        value={simValues[c.id] ?? ''}
+                        onChange={(e) => setSimValues((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                        className="w-16 px-2 py-1 font-mono text-right border border-[#D4CFC5] rounded"
+                      />
+                    </label>
+                  ))}
+                  {hasPenalty && (
+                    <label className="flex items-center justify-between gap-2 bg-white border border-[#ECE9E2] rounded-lg px-3 py-2 text-xs">
+                      <span className="text-[#7B1124] font-semibold">Simulasi Pengurangan</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        value={simPenalty}
+                        onChange={(e) => setSimPenalty(e.target.value)}
+                        className="w-16 px-2 py-1 font-mono text-right border border-[#D4CFC5] rounded"
+                      />
+                    </label>
+                  )}
+                </div>
+                <div className="text-right text-xs text-[#0F2142]">
+                  {simTotal ? (
+                    <span>
+                      Total Berbobot: <strong className="font-mono text-sm text-[#0F2142]">{simTotal.base.toFixed(2)}</strong>
+                      {hasPenalty && simTotal.pen > 0 && (
+                        <> − <strong className="font-mono text-[#7B1124]">{simTotal.pen.toFixed(2)}</strong></>
+                      )}{' '}
+                      = <strong className="font-mono text-base text-[#7B1124]">{simTotal.final.toFixed(2)}</strong>
+                    </span>
+                  ) : (
+                    <span className="text-[#6B7280]">Lengkapi seluruh angka simulasi (0–100) untuk melihat hasil.</span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Panel: Penalty (for LBB) & Judge History */}

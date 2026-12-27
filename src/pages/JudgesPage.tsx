@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Plus, Shield, Trash2, Users } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { KeyRound, Plus, Search, Shield, Trash2, Users } from 'lucide-react';
 import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, makeUniqueId, OperationType } from '../firebase';
 import { useApp } from '../context/AppContext';
@@ -20,6 +20,7 @@ export function JudgesPage() {
   } = useApp();
 
   const [tab, setTab] = useState<'juri' | 'akun'>('juri');
+  const [userSearch, setUserSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Judge | null>(null);
   const [form, setForm] = useState({
@@ -32,6 +33,16 @@ export function JudgesPage() {
   });
 
   const compMap = Object.fromEntries(competitions.map((c) => [c.id, c.shortName]));
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return usersList;
+    return usersList.filter(
+      (u) =>
+        u.displayName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.role.toLowerCase().includes(q)
+    );
+  }, [usersList, userSearch]);
 
   const handleAddJudge = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,24 +213,44 @@ export function JudgesPage() {
       )}
 
       {tab === 'akun' && isAdmin && (
-        <div className="bg-white border border-[#E4E0D9] rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#E4E0D9]">
-            <p className="text-xs text-[#4B5563]">
-              Pengguna yang login menggunakan Google otomatis muncul di sini dengan peran awal <strong>Publik</strong>. Atur peran menjadi <strong>Super Admin</strong>, <strong>Juri</strong> (beserta cabangnya), atau <strong>Operator Lomba</strong>.
-            </p>
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-xl border border-[#DEB342]/50 bg-[#FEFBF2] p-4 text-xs text-[#0F2142]">
+            <KeyRound className="h-4 w-4 shrink-0 text-[#7B1124] mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-bold">Keamanan Autentikasi & Reset Kata Sandi</p>
+              <p className="text-[#4B5563] leading-relaxed">
+                Aplikasi ini menggunakan <strong>Google Sign-In (Firebase Authentication)</strong> sehingga <strong>tidak ada password yang disimpan dalam database</strong>. Penggantian atau reset kata sandi dikelola langsung secara aman melalui akun Google masing-masing pengguna (<code>myaccount.google.com/security</code>). Untuk mencabut akses petugas, cukup ubah peran akun menjadi <strong>Pengunjung Publik</strong>.
+              </p>
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-[#F6F5F2] border-b border-[#E4E0D9] text-xs font-semibold text-[#4B5563]">
-                  <th className="py-3 px-4 text-left">Nama</th>
-                  <th className="py-3 px-4 text-left">Email Google</th>
-                  <th className="py-3 px-4 text-left">Peran Akses</th>
-                  <th className="py-3 px-4 text-left">Cabang Tugas (Juri)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECE9E2]">
-                {usersList.map((u) => (
+
+          <div className="bg-white border border-[#E4E0D9] rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#E4E0D9] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-[#4B5563]">
+                Pengguna yang login menggunakan Google otomatis muncul di sini dengan peran awal <strong>Publik</strong>. Atur peran menjadi <strong>Super Admin</strong>, <strong>Juri</strong> (beserta cabangnya), atau <strong>Operator Lomba</strong>.
+              </p>
+              <div className="relative w-full sm:w-64 shrink-0">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Cari nama / email / peran..."
+                  className="w-full rounded-lg border border-[#D4CFC5] bg-[#F6F5F2] py-1.5 pl-8 pr-3 text-xs outline-none focus:border-[#0F2142] focus:bg-white"
+                />
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-[#F6F5F2] border-b border-[#E4E0D9] text-xs font-semibold text-[#4B5563]">
+                    <th className="py-3 px-4 text-left">Nama</th>
+                    <th className="py-3 px-4 text-left">Email Google</th>
+                    <th className="py-3 px-4 text-left">Peran Akses</th>
+                    <th className="py-3 px-4 text-left">Cabang Tugas (Juri)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECE9E2]">
+                  {filteredUsers.map((u) => (
                   <tr key={u.uid} className="hover:bg-[#FAF9F6]">
                     <td className="py-3 px-4 font-semibold text-[#0F2142]">{u.displayName}</td>
                     <td className="py-3 px-4 font-mono text-xs text-[#4B5563]">{u.email}</td>
@@ -256,8 +287,9 @@ export function JudgesPage() {
                     </td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

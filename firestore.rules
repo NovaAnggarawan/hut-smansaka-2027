@@ -425,7 +425,7 @@ service cloud.firestore {
           'chairmanName', 'chairmanNip', 'secretaryName', 'principalName', 'activeFutsalMatchId',
           'schoolLogoDataUrl', 'hutLogoDataUrl',
           'principalSignatureDataUrl', 'chairmanSignatureDataUrl', 'schoolStampDataUrl',
-          'lastBackupAt', 'lastBackupBy',
+          'lastBackupAt', 'lastBackupBy', 'lastBackupStatus', 'lastRestoreAt',
           'pointsJuara1', 'pointsJuara2', 'pointsJuara3',
           'futsalBracketLocked', 'publishAllScores',
           'seeded', 'updatedAt'
@@ -450,6 +450,8 @@ service cloud.firestore {
         && isOptString(data, 'schoolStampDataUrl', 150000)
         && isOptString(data, 'lastBackupAt', 60)
         && isOptString(data, 'lastBackupBy', 120)
+        && isOptString(data, 'lastBackupStatus', 40)
+        && isOptString(data, 'lastRestoreAt', 60)
         && isOptNumber(data, 'pointsJuara1', 0, 100)
         && isOptNumber(data, 'pointsJuara2', 0, 100)
         && isOptNumber(data, 'pointsJuara3', 0, 100)

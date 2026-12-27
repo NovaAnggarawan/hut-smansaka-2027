@@ -12,6 +12,55 @@ export interface ParticipantRecapRow {
   awardLabel: string;
 }
 
+export interface WeightValidationResult {
+  valid: boolean;
+  totalWeight: number;
+  message: string;
+}
+
+export function validateCriteriaWeights(criteria: JudgingCriteria[]): WeightValidationResult {
+  if (criteria.length === 0) {
+    return { valid: false, totalWeight: 0, message: 'Belum ada kriteria penilaian yang terdaftar.' };
+  }
+  const hasNegative = criteria.some((c) => !Number.isFinite(c.weight) || c.weight < 0);
+  if (hasNegative) {
+    return { valid: false, totalWeight: 0, message: 'Terdapat bobot kriteria bernilai negatif atau tidak valid.' };
+  }
+  const totalWeight = round2(criteria.reduce((sum, c) => sum + Number(c.weight || 0), 0));
+  if (Math.abs(totalWeight - 100) > 0.01) {
+    return {
+      valid: false,
+      totalWeight,
+      message: `Total bobot kriteria saat ini ${totalWeight}% (wajib tepat 100%).`,
+    };
+  }
+  return { valid: true, totalWeight, message: 'Total bobot tepat 100%.' };
+}
+
+export interface ScoreValidationResult {
+  valid: boolean;
+  value?: number;
+  error?: string;
+}
+
+export function validateScoreValue(raw: string | number | undefined | null): ScoreValidationResult {
+  if (raw === undefined || raw === null) {
+    return { valid: false, error: 'Nilai belum diisi.' };
+  }
+  const str = String(raw).trim();
+  if (str === '') {
+    return { valid: false, error: 'Nilai tidak boleh kosong.' };
+  }
+  const num = Number(str.replace(',', '.'));
+  if (!Number.isFinite(num)) {
+    return { valid: false, error: 'Nilai harus berupa angka yang valid.' };
+  }
+  if (num < 0 || num > 100) {
+    return { valid: false, error: 'Nilai harus berada pada rentang 0 sampai 100.' };
+  }
+  return { valid: true, value: round2(num) };
+}
+
 export function calculateWeightedTotal(
   criteria: JudgingCriteria[],
   values: Record<string, number>
