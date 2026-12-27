@@ -449,8 +449,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await signInWithPopup(auth, googleProvider);
       showToast('Berhasil masuk ke sistem.', 'success');
     } catch (err) {
-      showToast('Login dibatalkan atau gagal. Silakan coba lagi.', 'error');
-      console.error(err);
+      const code = (err as { code?: string })?.code || '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      let message = 'Login Google gagal. Silakan coba lagi.';
+      if (code === 'auth/unauthorized-domain') {
+        message = `Domain "${host}" belum diizinkan. Tambahkan ke Firebase Console → Authentication → Settings → Authorized domains.`;
+      } else if (code === 'auth/popup-blocked') {
+        message = 'Popup login diblokir browser. Izinkan popup untuk situs ini lalu coba lagi.';
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        message = 'Jendela login Google ditutup sebelum selesai.';
+      } else if (code === 'auth/operation-not-allowed') {
+        message = 'Metode login Google belum diaktifkan di Firebase Console → Authentication → Sign-in method.';
+      } else if (code === 'auth/network-request-failed') {
+        message = 'Koneksi internet bermasalah saat menghubungi Google Sign-In.';
+      }
+      showToast(message, 'error');
+      console.error('Google Sign-In error:', code, err);
     }
   }, [showToast]);
 
